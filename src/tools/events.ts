@@ -33,7 +33,7 @@ export function registerEvents(server: McpServer, deps: Deps): RegisteredTool {
     {
       title: "Events",
       description:
-        "The feed of what is happening in crypto and equity markets, built from posts and pages across many sources. level=events (default): each thing that happened, what it names and how prices reacted where measured. level=storylines: one development threaded over days. level=arcs: storylines grouped into a larger movement. Filter by asset with about, or by topic with q. With no time range, events and storylines read the last 24 hours, and a q search reads every date the plan allows. For an exact window, pass since or from, back as far as historyFrom in api_status. level=arcs takes no time range: it lists the movements still active. Not returned: post text, a sentiment score or a price.",
+        "The feed of what is happening in crypto and equity markets, built from posts and pages across many sources. level=events (default): each thing that happened and what it names. level=storylines: one development threaded over days. level=arcs: storylines grouped into a larger movement. Filter by asset with about, or by topic with q. With no time range, events and storylines read the last 24 hours, and a q search reads every date the plan allows. For an exact window, pass since or from, back as far as historyFrom in api_status. level=arcs takes no time range: it lists the movements still active. Not returned: post text, a sentiment score or a price.",
       inputSchema: {
         level: z
           .enum(["events", "storylines", "arcs"])
@@ -132,6 +132,8 @@ export function registerEvents(server: McpServer, deps: Deps): RegisteredTool {
           about: about?.r ?? null,
           notice: UNTRUSTED_NOTICE,
           ...result,
+          // Always empty in the API now, so it would only cost the agent tokens.
+          items: result.items.map(({ impacts: _, ...item }) => item),
           nextCursor: wrapCursor(result.nextCursor, picked, about ?? undefined),
         };
       });

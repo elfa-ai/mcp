@@ -73,7 +73,7 @@ Retries are off on purpose. Most calls cost credits per attempt, so a silent ret
 
 | Tool | Mode | Cost | What it does |
 | --- | --- | --- | --- |
-| `events` | read | 1, plus 1 per event or 2 per storyline or arc. Resolving about adds 1 | The feed of what is happening in crypto and equity markets: events, storylines and arcs. Filter by asset with about ("ETH") or by topic with q. Reads the last 24 hours, or history back as far as the plan allows. |
+| `events` | read | 1, plus 1 per event or 2 per storyline or arc. Resolving about adds 1 | The feed of what is happening in crypto and equity markets: events, storylines and arcs. Filter by asset with about ("ETH") or by topic with q. Reads the last 24 hours unless given a wider range. |
 | `monitors` | read | Free | Read the user's monitors and the matches each one found, kept for 30 days. |
 | `monitors_write` | write | 2 per started hour while live (48 a day). Changing and deleting are free | Start, change or stop a monitor: a plain-words query matched against each new Elfa event and an hourly web search, with each match POSTed to an https webhook. |
 | `mindshare` | read | 5 (trending contracts plus 5 over a 24 hour range), doubled for limit over 50 | What the market is paying attention to: assets ranked by share of attention, or contract addresses ranked by how many posts pasted them. |

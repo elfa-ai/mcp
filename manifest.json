@@ -13,7 +13,7 @@
     {
       "name": "events",
       "title": "Events",
-      "summary": "The feed of what is happening in crypto and equity markets: events, storylines and arcs. Filter by asset with about (\"ETH\") or by topic with q. Reads the last 24 hours, or history back as far as the plan allows.",
+      "summary": "The feed of what is happening in crypto and equity markets: events, storylines and arcs. Filter by asset with about (\"ETH\") or by topic with q. Reads the last 24 hours unless given a wider range.",
       "credits": "1, plus 1 per event or 2 per storyline or arc. Resolving about adds 1",
       "annotations": {
         "readOnlyHint": true,

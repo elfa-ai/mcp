@@ -258,6 +258,12 @@ const now = () => Math.floor(Date.now() / 1000);
 const MONITOR_ID = "5b0c6f8e-2f7a-4f43-9a8e-3c1d2a9b7e10";
 
 describe("events", () => {
+  it("leaves out the impacts field, which the API always returns empty", async () => {
+    const get = vi.fn(async () => ({ events: [{ id: "a", impacts: [], originCount: 2 }] }));
+    const r = await call(get, "events", {});
+    expect(r.structuredContent?.items).toEqual([{ id: "a", originCount: 2 }]);
+  });
+
   it("maps each level to its path, list key and ids parameter", async () => {
     for (const [level, path, key, ids] of [
       ["events", "/v3/events", "events", "eventIds"],
