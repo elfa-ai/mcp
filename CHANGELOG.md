@@ -13,6 +13,7 @@
 ### Removed
 
 - `verify`, `entities`, `prediction_markets`, `calls`, `top_accounts`, `mentions`, `trending`, `narratives`, `market_chat` and the six `auto_*` tools. Rule alerts are no longer in the MCP. `manifest.json` lists the operations as unexposed.
+- **Rules you already created keep running** until they finish triggering or expire, 30 days after creation at most (their `expiresIn`). To stop one earlier, call `POST /v2/auto/queries/{queryId}/cancel` with the same API key that created it. A rule created through a browser sign-in has no API key you can use for that call, so it runs until it finishes or expires.
 
 ## 5.2.0
 
