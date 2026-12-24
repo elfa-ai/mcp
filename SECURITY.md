@@ -18,7 +18,7 @@ The server marks that content as untrusted in every response and instructs the m
 
 ## Actions that spend money
 
-`monitors_write` is annotated as a write tool so clients prompt before running it. A monitor runs unattended once created, and a rule fires its action without a further prompt.
+`monitors_write` is annotated as a write tool so clients prompt before running it. A monitor runs unattended once created, and spends credits every hour until deleted.
 
 ## Remote deployments
 
