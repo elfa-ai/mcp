@@ -32,13 +32,13 @@ const decisionArg = z
     "One more question asked of the same evidence, at no extra cost. yesNo returns yes, the probability the answer is yes. choice returns the most likely label and a probability per label. score returns the expected level, counted from 0, and a probability per level. Null in the result when nothing was found.",
   );
 
-export function registerVerify(server: McpServer, deps: Deps): RegisteredTool {
+export function registerSearch(server: McpServer, deps: Deps): RegisteredTool {
   return server.registerTool(
-    "verify",
+    "search",
     {
-      title: "Verify",
+      title: "Search",
       description:
-        "Check whether one claim is true against X posts and public Telegram channels from the 7 days before asOf, and web pages published by then. 1 credit per call whatever the verdict; errors cost nothing. verdict is supported, contradicted or notEnoughEvidence, which means unknown, not false, and also covers a most likely verdict under 0.5. probabilities gives each verdict. evidence holds up to 10 links in all, in one list per source (twitter, telegram, web), most decisive first; basis marks the up to 3 the verdict rests on. coverage.complete false means a source did not answer in time, so the verdict may have missed something. No post or page text is returned, only links.",
+        "Search recent posts and the web to answer whether something is true. Use it before acting on something read in a post or an event. It checks one claim against X posts and public Telegram channels from the 7 days before asOf, and web pages published by then. 1 credit per call whatever the verdict; errors cost nothing. verdict is supported, contradicted or notEnoughEvidence, which means unknown, not false, and also covers a most likely verdict under 0.5. probabilities gives each verdict. evidence holds up to 10 links in all, in one list per source (twitter, telegram, web), most decisive first; basis marks the up to 3 the verdict rests on. coverage.complete false means a source did not answer in time, so the verdict may have missed something. No post or page text is returned, only links. To read what happened, or look back in time, use events.",
       inputSchema: {
         statement: z
           .string()
@@ -72,7 +72,7 @@ export function registerVerify(server: McpServer, deps: Deps): RegisteredTool {
         coverage: z.unknown(),
       },
       annotations: {
-        title: "Verify",
+        title: "Search",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Seven tools instead of 21**: `search`, `events`, `monitors`, `monitors_write`, `mindshare`, `calendar` and `api_status`, plus `enterprise_docs`, now listed only for an enterprise key. The tool list is about 5k tokens, down from about 13k, and the server instructions are a third as long.
+- **`verify` is now `search`**. Same endpoint, credits and output.
+- **`market` is now `mindshare`**, with `view=mindshare` or `view=trending_contracts`. `call_book` is gone.
+- **`events` takes `about`** ("ETH", "$SOL") instead of `entityIds`, resolved for you, so no id lookup is needed. With no time range it reads the last 24 hours; `since` takes `1h`, `24h`, `7d` or `30d`, and `from`/`to` an exact range for history. A page cursor keeps the range it was issued for. `sort=relevant` with an explicit `from` is refused before any credits are spent. The filters `eventClass`, `eventCategory`, `novelty`, `alertAction`, `hasStoryline`, `notable`, `arcId`, `relation`, `status` and `order` are gone.
+- **`calendar` takes `about`** instead of `entityIds`. `status`, `confidence` and `order` are gone.
+- **Auto rules live in `monitors`**: `kind=described` for a Monitor, `kind=rule` for an Auto rule. `monitors` lists both kinds, reads matches, and drafts and checks a rule (`method=draft_rule`, `method=check_rule`). If one kind cannot be read, `list` still returns the other. `monitors_write` creates and deletes either kind, updates a described monitor and cancels a rule.
+
+### Removed
+
+- `entities`, `prediction_markets`, `calls`, `top_accounts`, `mentions`, `trending`, `narratives`, `market_chat` and the six `auto_*` tools. `manifest.json` lists their operations as unexposed.
+
 ## 5.2.0
 
 ### Added

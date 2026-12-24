@@ -11,9 +11,116 @@
   },
   "tools": [
     {
+      "name": "search",
+      "title": "Search",
+      "summary": "Search recent X posts, public Telegram channels and web pages to check whether something is true. Returns a verdict, its probabilities and links to the evidence.",
+      "credits": "1 per call, whatever the verdict",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "operations": [
+        "verify-v3"
+      ]
+    },
+    {
+      "name": "events",
+      "title": "Events",
+      "summary": "The feed of what is happening in crypto and equity markets: events, storylines and arcs. Filter by asset with about (\"ETH\") or by topic with q. Reads the last 24 hours, or history back as far as the plan allows.",
+      "credits": "1, plus 1 per event or 2 per storyline or arc. Resolving about adds 1",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "operations": [
+        "events-list-v3",
+        "storylines-list-v3",
+        "arcs-list-v3",
+        "entities-list-v3"
+      ]
+    },
+    {
+      "name": "monitors",
+      "title": "Read monitors",
+      "summary": "List the user's monitors, both described monitors and rule alerts, read one and what it has found, and draft and price a new rule. Changes nothing.",
+      "credits": "Free, except 1 for listing rules or reading a rule's matches, and 1 plus AI usage for draft_rule",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "operations": [
+        "monitor-list-v3",
+        "monitor-get-v3",
+        "monitor-events-v3",
+        "auto-chat-v2",
+        "auto-validate-query-v2",
+        "auto-list-queries-v2",
+        "auto-poll-query-v2",
+        "auto-list-executions-v2"
+      ]
+    },
+    {
+      "name": "monitors_write",
+      "title": "Write monitors",
+      "summary": "Start, change or stop a monitor: a described monitor that matches a plain-words query and posts to a webhook, or a rule alert on exact conditions.",
+      "credits": "Described: 2 per started hour while live. Rule: 5 plus AI usage to create. Changing and stopping are free",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "operations": [
+        "monitor-create-v3",
+        "monitor-update-v3",
+        "monitor-delete-v3",
+        "auto-create-query-v2",
+        "auto-cancel-query-v2",
+        "auto-delete-query-v2"
+      ]
+    },
+    {
+      "name": "mindshare",
+      "title": "Mindshare",
+      "summary": "What the market is paying attention to: assets ranked by share of attention, or contract addresses ranked by how many posts pasted them.",
+      "credits": "5 (trending contracts plus 5 over a 24 hour range), doubled for limit over 50",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "operations": [
+        "mindshare-crypto-v3",
+        "mindshare-equity-v3",
+        "trending-contracts-v3"
+      ]
+    },
+    {
+      "name": "calendar",
+      "title": "Calendar",
+      "summary": "What is scheduled across crypto, equities and macro: launches, unlocks, votes, listings, earnings, data releases and rate decisions, soonest first.",
+      "credits": "1, plus 1 per entry. Resolving about adds 1",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "operations": [
+        "calendar-list-v3"
+      ]
+    },
+    {
       "name": "api_status",
       "title": "API key status",
-      "summary": "Check API key tier, credit usage and remaining requests, and historyFrom, how far back events, market and calls read. Also confirms the API is reachable.",
+      "summary": "Check the plan, credit usage and remaining requests, and historyFrom, how far back events read. Also confirms the API is reachable.",
       "credits": "Free",
       "annotations": {
         "readOnlyHint": true,
@@ -30,7 +137,8 @@
     {
       "name": "enterprise_docs",
       "title": "Enterprise docs",
-      "summary": "Docs for the enterprise endpoints this key can call, which the public docs do not list: a list without an id, one endpoint's full docs with one.",
+      "onlyFor": "enterprise",
+      "summary": "Listed only for an enterprise key. Docs for the enterprise endpoints this key can call, which the public docs do not list.",
       "credits": "Free",
       "annotations": {
         "readOnlyHint": true,
@@ -39,357 +147,158 @@
         "openWorldHint": false
       },
       "operations": []
-    },
-    {
-      "name": "entities",
-      "title": "Entities",
-      "summary": "Resolve a ticker, $cashtag, name, @handle, contract address, CoinGecko id, FIGI or CIK to the entity id that events and calls take. Matches exactly, it is not a search.",
-      "credits": "1 per call",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "entities-list-v3"
-      ]
-    },
-    {
-      "name": "events",
-      "title": "Events",
-      "summary": "What is happening in crypto and equity markets. level=events for what happened and how prices reacted, level=storylines for one development threaded over days, level=arcs for storylines grouped into a larger movement. Searchable by topic.",
-      "credits": "1, plus 1 per event or 2 per storyline or arc",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "events-list-v3",
-        "storylines-list-v3",
-        "arcs-list-v3"
-      ]
-    },
-    {
-      "name": "calendar",
-      "title": "Calendar",
-      "summary": "What is scheduled across crypto, equities and macro: launches, unlocks, votes, listings, earnings, data releases, rate decisions and more, soonest first, with how reliable each date is.",
-      "credits": "1, plus 1 per entry",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "calendar-list-v3"
-      ]
-    },
-    {
-      "name": "prediction_markets",
-      "title": "Prediction markets",
-      "summary": "The open Polymarket and Kalshi markets that events, storylines or arcs bear on, and how their odds moved around the story.",
-      "credits": "1 per call",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "prediction-markets-list-v3"
-      ]
-    },
-    {
-      "name": "market",
-      "title": "Market",
-      "summary": "Whole-market views for crypto or equities. view=mindshare ranks assets by share of attention, view=call_book is the crowd's long/short lean hour by hour, view=trending_contracts ranks contract addresses by how many posts pasted them.",
-      "credits": "call_book 2, mindshare 5, trending_contracts 5 (plus 5 over a 24 hour range), doubled for limit over 50",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "mindshare-crypto-v3",
-        "mindshare-equity-v3",
-        "call-book-crypto-v3",
-        "call-book-equity-v3",
-        "trending-contracts-v3"
-      ]
-    },
-    {
-      "name": "calls",
-      "title": "Calls",
-      "summary": "Positions accounts take in posts. level=calls for each post that takes or changes a position, level=episodes for each position from open to close with the author's track record, level=positioning for open longs and shorts on one asset now.",
-      "credits": "1, plus 1 per call or 2 per episode; positioning 2",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "calls-list-v3",
-        "call-episodes-list-v3",
-        "positioning-v3"
-      ]
-    },
-    {
-      "name": "top_accounts",
-      "title": "Top accounts",
-      "summary": "X accounts ranked by standing (how much other accounts engage with them) or, with metric, by their track record as callers (alphaScore, hitRate, avgReturn).",
-      "credits": "5 by standing, 25 by a track metric, doubled for limit over 50",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "top-accounts-v3"
-      ]
-    },
-    {
-      "name": "verify",
-      "title": "Verify",
-      "summary": "Check whether one claim is true against recent X posts, public Telegram channels and web pages. Returns a verdict (supported, contradicted or notEnoughEvidence), its probabilities and links to the evidence, and can answer a yes/no, choice or score question from the same evidence.",
-      "credits": "1 per call, whatever the verdict",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "operations": [
-        "verify-v3"
-      ]
-    },
-    {
-      "name": "monitors",
-      "title": "Read monitors",
-      "summary": "Read side of Monitors: list this key's monitors, read one, and page through a monitor's matches.",
-      "credits": "Free",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "operations": [
-        "monitor-list-v3",
-        "monitor-get-v3",
-        "monitor-events-v3"
-      ]
-    },
-    {
-      "name": "monitors_write",
-      "title": "Write monitors",
-      "summary": "Create, update or delete a monitor, which watches new Elfa events and the web for something described in one sentence and sends each match to a signed webhook until deleted.",
-      "credits": "2 per started hour while live; update and delete free",
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "operations": [
-        "monitor-create-v3",
-        "monitor-update-v3",
-        "monitor-delete-v3"
-      ]
-    },
-    {
-      "name": "auto_build",
-      "title": "Auto query builder",
-      "summary": "Turn a plain-language monitoring request into an EQL query. Returns a draft to validate and activate, it does not activate anything itself.",
-      "credits": "1 plus LLM usage",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false
-      },
-      "operations": [
-        "auto-chat-v2"
-      ]
-    },
-    {
-      "name": "auto_validate",
-      "title": "Validate Auto query",
-      "summary": "Check EQL syntax and get a cost estimate before activating, or check that a symbol has market data on a venue.",
-      "credits": "Free",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "auto-validate-query-v2",
-        "auto-validate-query-draft-v2",
-        "auto-validate-symbol-v2"
-      ]
-    },
-    {
-      "name": "auto_query",
-      "title": "Read Auto queries",
-      "summary": "Read side of Auto: list queries, poll one query, and read its executions and LLM sessions.",
-      "credits": "1 for list, executions and execution; get, sessions and session free",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "auto-list-queries-v2",
-        "auto-poll-query-v2",
-        "auto-list-executions-v2",
-        "auto-get-execution-v2",
-        "auto-list-sessions-v2",
-        "auto-get-session-v2"
-      ]
-    },
-    {
-      "name": "auto_query_write",
-      "title": "Write Auto queries",
-      "summary": "Activate, cancel or delete an Auto query. Activated queries run unattended and fire their action when conditions are met.",
-      "credits": "5 plus LLM usage to create, free to cancel or delete",
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false
-      },
-      "operations": [
-        "auto-create-query-v2",
-        "auto-cancel-query-v2",
-        "auto-delete-query-v2"
-      ]
-    },
-    {
-      "name": "auto_draft",
-      "title": "Read Auto drafts",
-      "summary": "Read side of Auto drafts: list saved drafts and read one. Drafts are queries parked without activating; they never evaluate or fire.",
-      "credits": "1 per call",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "auto-list-query-drafts-v2",
-        "auto-get-query-draft-v2"
-      ]
-    },
-    {
-      "name": "auto_draft_write",
-      "title": "Write Auto drafts",
-      "summary": "Create, update, delete or activate an Auto draft. Converting a draft activates it as a live query that runs unattended.",
-      "credits": "1 to upsert or delete, convert costs the same as creating a query",
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false
-      },
-      "operations": [
-        "auto-upsert-query-draft-v2",
-        "auto-delete-query-draft-v2",
-        "auto-convert-query-draft-v2"
-      ]
-    },
-    {
-      "name": "mentions",
-      "title": "Mentions",
-      "summary": "Social mentions from X and Telegram. mode=top ranks a ticker's mentions by engagement, mode=search filters by keyword or account, mode=news returns the token news feed, which is X posts from accounts tagged as news sources rather than articles from news outlets.",
-      "credits": "1 per call",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "getTopMentions-v2",
-        "getKeywordMentions-v2",
-        "getTokenNews-v2"
-      ]
-    },
-    {
-      "name": "trending",
-      "title": "Trending",
-      "summary": "What is gaining social attention. scope=tokens for tickers, scope=contracts_twitter or scope=contracts_telegram for contract addresses.",
-      "credits": "1 per call",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "getTrendingTokens-v2",
-        "getTrendingCAsTwitter-v2",
-        "getTrendingCAsTelegram-v2"
-      ]
-    },
-    {
-      "name": "narratives",
-      "title": "Narratives",
-      "summary": "Written narrative analysis with source links. scope=market extracts market-wide narratives, scope=keywords summarises events for specific keywords.",
-      "credits": "5, or 1 when empty",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "operations": [
-        "getTrendingNarratives-v2",
-        "getEventSummary-v2"
-      ]
-    },
-    {
-      "name": "market_chat",
-      "title": "Market chat",
-      "summary": "Ask for written market analysis. Supports conversational chat, macro overview, quick summary, token intro, token analysis and account analysis.",
-      "credits": "Varies by speed",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false
-      },
-      "operations": [
-        "chat-v2"
-      ]
     }
   ],
   "unexposed": [
     {
       "operationId": "chat-stream-v2",
       "reason": "sse",
-      "note": "A tool call returns one result, so streaming adds nothing. market_chat covers the same analysis."
+      "note": "A tool call returns one result, so streaming adds nothing."
     },
     {
       "operationId": "auto-stream-queries-v2",
       "reason": "sse",
-      "note": "Long lived streams have no tool equivalent. Poll with auto_query."
+      "note": "Long lived streams have no tool equivalent. Poll with monitors method=get."
     },
     {
       "operationId": "auto-stream-query-v2",
       "reason": "sse",
-      "note": "Long lived streams have no tool equivalent. Poll with auto_query."
+      "note": "Long lived streams have no tool equivalent. Poll with monitors method=get."
     },
     {
       "operationId": "getAccountSmartStats-v2",
       "reason": "deprecated",
-      "note": "Deprecated and not maintained, so no tool wraps it. To rank accounts, use top_accounts; mentions with mode=search returns per-post engagement metrics with the posting account."
+      "note": "Deprecated and not maintained, so no tool wraps it."
+    },
+    {
+      "operationId": "chat-v2",
+      "reason": "pruned",
+      "note": "Explain is outside the core menu. Call it through the API or an SDK."
+    },
+    {
+      "operationId": "prediction-markets-list-v3",
+      "reason": "pruned",
+      "note": "Outside the core menu. Call it through the API or an SDK."
+    },
+    {
+      "operationId": "call-book-crypto-v3",
+      "reason": "pruned",
+      "note": "Outside the core menu. Call it through the API or an SDK."
+    },
+    {
+      "operationId": "call-book-equity-v3",
+      "reason": "pruned",
+      "note": "Outside the core menu. Call it through the API or an SDK."
+    },
+    {
+      "operationId": "top-accounts-v3",
+      "reason": "pruned",
+      "note": "Outside the core menu. Call it through the API or an SDK."
+    },
+    {
+      "operationId": "calls-list-v3",
+      "reason": "pruned",
+      "note": "Trading calls are outside the core menu. Call them through the API or an SDK."
+    },
+    {
+      "operationId": "call-episodes-list-v3",
+      "reason": "pruned",
+      "note": "Trading calls are outside the core menu. Call them through the API or an SDK."
+    },
+    {
+      "operationId": "positioning-v3",
+      "reason": "pruned",
+      "note": "Trading calls are outside the core menu. Call them through the API or an SDK."
+    },
+    {
+      "operationId": "auto-list-query-drafts-v2",
+      "reason": "pruned",
+      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+    },
+    {
+      "operationId": "auto-get-query-draft-v2",
+      "reason": "pruned",
+      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+    },
+    {
+      "operationId": "auto-upsert-query-draft-v2",
+      "reason": "pruned",
+      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+    },
+    {
+      "operationId": "auto-delete-query-draft-v2",
+      "reason": "pruned",
+      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+    },
+    {
+      "operationId": "auto-convert-query-draft-v2",
+      "reason": "pruned",
+      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+    },
+    {
+      "operationId": "auto-validate-query-draft-v2",
+      "reason": "pruned",
+      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+    },
+    {
+      "operationId": "auto-validate-symbol-v2",
+      "reason": "pruned",
+      "note": "monitors method=check_rule reports a symbol without market data."
+    },
+    {
+      "operationId": "auto-get-execution-v2",
+      "reason": "pruned",
+      "note": "monitors method=matches lists a rule's runs."
+    },
+    {
+      "operationId": "auto-list-sessions-v2",
+      "reason": "pruned",
+      "note": "monitors method=matches lists a rule's runs."
+    },
+    {
+      "operationId": "auto-get-session-v2",
+      "reason": "pruned",
+      "note": "monitors method=matches lists a rule's runs."
+    },
+    {
+      "operationId": "getTopMentions-v2",
+      "reason": "pruned",
+      "note": "Social data (v2) is legacy. events covers what happened."
+    },
+    {
+      "operationId": "getKeywordMentions-v2",
+      "reason": "pruned",
+      "note": "Social data (v2) is legacy. events covers what happened."
+    },
+    {
+      "operationId": "getTokenNews-v2",
+      "reason": "pruned",
+      "note": "Social data (v2) is legacy. events covers what happened."
+    },
+    {
+      "operationId": "getTrendingTokens-v2",
+      "reason": "pruned",
+      "note": "Social data (v2) is legacy. mindshare ranks assets and contract addresses by attention."
+    },
+    {
+      "operationId": "getTrendingCAsTwitter-v2",
+      "reason": "pruned",
+      "note": "Social data (v2) is legacy. mindshare ranks assets and contract addresses by attention."
+    },
+    {
+      "operationId": "getTrendingCAsTelegram-v2",
+      "reason": "pruned",
+      "note": "Social data (v2) is legacy. mindshare ranks assets and contract addresses by attention."
+    },
+    {
+      "operationId": "getTrendingNarratives-v2",
+      "reason": "pruned",
+      "note": "Social data (v2) is legacy. events level=storylines and arcs thread developments together."
+    },
+    {
+      "operationId": "getEventSummary-v2",
+      "reason": "pruned",
+      "note": "Social data (v2) is legacy. events level=storylines and arcs thread developments together."
     }
   ]
 }
