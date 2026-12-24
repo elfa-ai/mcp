@@ -3,23 +3,29 @@ import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server
 import type { Deps } from "../client.js";
 import { UNTRUSTED_NOTICE } from "../shape.js";
 import {
+  aboutArg,
+  aboutFor,
   cursorArg,
-  entityIdsArg,
+  fail,
   idsArg,
   limitArg,
-  orderArg,
   page,
   pageOutput,
   run,
-  v3FromArg,
+  sinceArg,
   v3ToArg,
+  windowStart,
+  unwrapCursor,
+  wrapCursor,
 } from "./util.js";
 
 const LEVELS = {
-  events: { path: "/v3/events", ids: "eventIds" },
-  storylines: { path: "/v3/events/storylines", ids: "storylineIds" },
-  arcs: { path: "/v3/events/arcs", ids: "arcIds" },
+  events: { path: "/v3/events", key: "events", ids: "eventIds" },
+  storylines: { path: "/v3/events/storylines", key: "storylines", ids: "storylineIds" },
+  arcs: { path: "/v3/events/arcs", key: "arcs", ids: "arcIds" },
 } as const;
+
+type Level = keyof typeof LEVELS;
 
 export function registerEvents(server: McpServer, deps: Deps): RegisteredTool {
   return server.registerTool(
@@ -27,82 +33,33 @@ export function registerEvents(server: McpServer, deps: Deps): RegisteredTool {
     {
       title: "Events",
       description:
-        "What is happening in crypto and equity markets, written up from posts across many sources.. level=events: what happened, what it names, how prices reacted where measured (impacts is empty on most events), and the posts behind it. level=storylines: the events of one development, threaded over days. level=arcs: storylines grouped into a larger movement. Search any level by topic with q, filter by asset with entityIds from the entities tool, or fetch up to 30 you hold with ids. Not returned: post text, a sentiment score or a price.",
+        "The feed of what is happening in crypto and equity markets, built from posts and pages across many sources. level=events (default): each thing that happened and what it names. level=storylines: one development threaded over days. level=arcs: storylines grouped into a larger movement. Filter by asset with about, or by topic with q. With no time range, events and storylines read the last 24 hours, and a q search reads every date the plan allows. For an exact window, pass since or from, back as far as historyFrom in api_status. level=arcs takes no time range: it lists the movements still active. Not returned: post text, a sentiment score or a price.",
       inputSchema: {
         level: z
           .enum(["events", "storylines", "arcs"])
           .default("events")
-          .describe("Which level to read."),
+          .describe("Which feed to read."),
+        about: aboutArg,
         q: z
           .string()
           .min(1)
           .max(500)
           .optional()
           .describe(
-            'Search by topic, best match first, for example "stablecoin regulation". from becomes optional.',
+            'Find events by topic, best match first, such as "stablecoin regulation". Not with assetClass.',
           ),
-        from: v3FromArg.describe(
-          "level=events or storylines. Start of the range, unix seconds, not milliseconds. Required unless you fetch by ids or search with q. Arcs take no from. api_status returns historyFrom, the earliest time your plan reads.",
-        ),
-        to: v3ToArg.describe("level=events or storylines. End of the range, unix seconds. Defaults to now."),
-        ids: idsArg,
-        entityIds: entityIdsArg,
-        eventClass: z
-          .enum(["market", "asset", "call"])
+        since: sinceArg,
+        from: z
+          .number()
+          .int()
           .optional()
-          .describe("level=events. market: a development reported across posts. asset: posts about one asset. call: accounts taking positions."),
+          .describe("Start of an exact range, unix seconds, not milliseconds. Overrides since."),
+        to: v3ToArg,
+        ids: idsArg,
         eventType: z
-          .enum([
-            "security",
-            "listing",
-            "regulatory",
-            "macro",
-            "protocol",
-            "company",
-            "marketFlow",
-            "price",
-            "social",
-            "other",
-          ])
+          .enum(["security", "listing", "regulatory", "macro", "protocol", "company", "marketFlow", "price", "social", "other"])
           .optional()
           .describe("level=events. What kind of development it is."),
-        eventCategory: z
-          .array(
-            z.enum([
-              "earnings",
-              "analystRating",
-              "corporateAction",
-              "acquisition",
-              "financing",
-              "partnership",
-              "product",
-              "personnel",
-              "plansAndMilestones",
-              "ipo",
-              "exchangeListing",
-              "delisting",
-              "tokenLaunch",
-              "tokenomics",
-              "governance",
-              "flows",
-              "marketMove",
-              "metricsAndReports",
-              "economy",
-              "policy",
-              "legal",
-              "securityIncident",
-              "outage",
-              "geopolitics",
-              "disaster",
-              "commentary",
-              "forecast",
-            ]),
-          )
-          .min(1)
-          .optional()
-          .describe(
-            "level=events. What happened, any of these. Combines with eventType, which is the domain: eventType=macro with eventCategory economy, commentary and forecast. An event with no category never matches. Not with q or ids.",
-          ),
         implication: z
           .enum(["bullish", "bearish", "mixed", "unclear"])
           .optional()
@@ -110,62 +67,17 @@ export function registerEvents(server: McpServer, deps: Deps): RegisteredTool {
         assetClass: z
           .enum(["crypto", "equity"])
           .optional()
-          .describe("level=events: events tied to this market by what they name, plus events tied to neither, such as macro news; a repeated query can return fewer as names get linked to assets. level=arcs: arcs with at least 15% of their events naming an asset in this market, then macro arcs."),
-        novelty: z
-          .enum(["new", "update"])
-          .optional()
-          .describe("level=events. update: a later reading of a story already served."),
-        alertAction: z
-          .array(z.enum(["alert", "monitor"]))
-          .min(1)
-          .optional()
-          .describe("level=events. alert: judged impactful. monitor: worth watching."),
-        hasStoryline: z
-          .boolean()
-          .optional()
-          .describe("level=events. true keeps events in a storyline, false those in none."),
-        notable: z
-          .boolean()
-          .optional()
-          .describe("level=events. true drops events their storyline marked as not material."),
-        arcId: z
-          .string()
-          .optional()
-          .describe("level=events. Events in one arc's storylines."),
-        relation: z
-          .array(
-            z.enum([
-              "origin",
-              "update",
-              "confirmation",
-              "contradiction",
-              "mitigation",
-              "consequence",
-              "reaction",
-              "context",
-            ]),
-          )
-          .min(1)
-          .optional()
-          .describe("level=storylines. Storylines holding an event of this relation."),
-        status: z
-          .enum(["open", "dormant", "any", "active", "retired"])
-          .optional()
-          .describe(
-            "level=storylines: open (default; every status with q), dormant or any. level=arcs: active (default) or retired.",
-          ),
+          .describe("level=events or arcs. Keep this market. Not with q."),
         sort: z
-          .enum(["latest", "relevant", "storylines", "events"])
+          .enum(["latest", "relevant"])
           .optional()
-          .describe(
-            "level=events: latest (default), or relevant, which ranks the last 24 hours and takes no from. level=arcs: latest, storylines or events.",
-          ),
-        order: orderArg,
+          .describe("level=events. latest (default), or relevant, which ranks the last 24 hours and ignores since."),
         limit: limitArg(30),
         cursor: cursorArg,
       },
       outputSchema: {
         level: z.string(),
+        about: z.record(z.unknown()).nullable(),
         notice: z.string(),
         ...pageOutput,
       },
@@ -177,37 +89,54 @@ export function registerEvents(server: McpServer, deps: Deps): RegisteredTool {
         openWorldHint: true,
       },
     },
-    async (args) =>
-      run(deps, async () => {
-        const level = LEVELS[args.level];
-        const response = await deps.v3.get(level.path, {
+    async (args) => {
+      const level: Level = args.level;
+
+      if (args.q && args.assetClass) {
+        return fail("q ranks by relevance and cannot be combined with assetClass. Drop one and retry.");
+      }
+      if (level === "arcs" && (args.since || args.from !== undefined || args.to !== undefined)) {
+        return fail("level=arcs takes no time range: it lists the movements still active. Drop since, from and to, or read level=storylines for a range.");
+      }
+      if (args.sort === "relevant" && args.from !== undefined) {
+        return fail("sort=relevant ranks the last 24 hours and takes no from. Drop one and retry.");
+      }
+
+      return run(deps, async () => {
+        const target = LEVELS[level];
+        const carried = unwrapCursor(args.cursor);
+        const about = await aboutFor(deps, args.about, carried);
+        const windowed = level !== "arcs" && args.sort !== "relevant";
+        const defaultWindow = windowed && !args.ids && !args.q;
+        const picked =
+          args.from === undefined && ((windowed && args.since) || defaultWindow)
+            ? (carried.from ?? windowStart(args.since ?? "24h"))
+            : undefined;
+        const from = args.from ?? picked;
+        const response = await deps.v3.get(target.path, {
           q: args.q,
-          from: args.from,
+          from,
           to: args.to,
-          [level.ids]: args.ids,
-          entityIds: args.entityIds,
-          eventClass: args.eventClass,
+          [target.ids]: args.ids,
+          entityIds: about ? [about.r.id] : undefined,
           eventType: args.eventType,
-          eventCategory: args.eventCategory,
           implication: args.implication,
           assetClass: args.assetClass,
-          novelty: args.novelty,
-          alertAction: args.alertAction,
-          hasStoryline: args.hasStoryline,
-          notable: args.notable,
-          arcId: args.arcId,
-          relation: args.relation,
-          status: args.status,
           sort: args.sort,
-          order: args.order,
           limit: args.ids ? undefined : args.limit,
-          cursor: args.cursor,
+          cursor: carried.cursor,
         });
+        const result = page(response, target.key);
         return {
-          level: args.level,
+          level,
+          about: about?.r ?? null,
           notice: UNTRUSTED_NOTICE,
-          ...page(response, args.level),
+          ...result,
+          // Always empty in the API now, so it would only cost the agent tokens.
+          items: result.items.map(({ impacts: _, ...item }) => item),
+          nextCursor: wrapCursor(result.nextCursor, picked, about ?? undefined),
         };
-      }),
+      });
+    },
   );
 }

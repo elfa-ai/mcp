@@ -20,23 +20,13 @@ export interface ToolGate {
 }
 
 export const TOOL_GATES: Readonly<Record<string, ToolGate>> = {
-  market_chat: { scopes: ["chat"] },
-  entities: { scopes: ["entities", "entities/*"] },
-  events: { scopes: ["events", "events/*", "events/storylines", "events/arcs"] },
-  calendar: { scopes: ["events/calendar", "events/*"] },
-  prediction_markets: { scopes: ["events/prediction-markets", "events/*"] },
-  market: {
-    scopes: [
-      "market/crypto/call-book",
-      "market/equity/call-book",
-      "market/crypto/mindshare",
-      "market/equity/mindshare",
-      "market/crypto/trending-contracts",
-    ],
+  events: {
+    scopes: ["events", "events/*", "events/storylines", "events/arcs"],
   },
-  calls: { scopes: ["calls", "calls/*", "calls/episodes", "calls/positioning"] },
-  top_accounts: { scopes: ["people/accounts"] },
-  verify: { scopes: ["verify"] },
+  calendar: { scopes: ["events/calendar", "events/*"] },
+  mindshare: {
+    scopes: ["market/crypto/mindshare", "market/equity/mindshare", "market/crypto/trending-contracts"],
+  },
 };
 
 export const UPGRADE_URL = "https://www.elfa.ai/pricing";
@@ -47,6 +37,8 @@ const CACHE_MAX_ENTRIES = 10_000;
 
 export interface Entitlements {
   scopes: string[];
+  /** The key's plan as `/v2/key-status` names it, such as free or enterprise. */
+  tier?: string;
 }
 
 /** Same matching as the API's scope check: exact, `*`, or a `prefix/*` family. */
@@ -76,11 +68,12 @@ export async function fetchEntitlements(deps: Deps): Promise<Entitlements | unde
         timer = setTimeout(() => reject(new Error("timeout")), LOOKUP_TIMEOUT_MS);
       }),
     ]);
-    const scopes = (status?.data as { scopes?: unknown } | undefined)?.scopes;
+    const data = status?.data as { scopes?: unknown; tier?: unknown } | undefined;
+    const scopes = data?.scopes;
     if (!Array.isArray(scopes) || !scopes.every((s) => typeof s === "string")) {
       return undefined;
     }
-    return { scopes };
+    return typeof data?.tier === "string" ? { scopes, tier: data.tier } : { scopes };
   } catch {
     return undefined;
   } finally {

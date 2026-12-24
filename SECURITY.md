@@ -12,13 +12,13 @@ Client config files that hold this value are plain text. Keep them out of versio
 
 ## Untrusted content
 
-Mentions, news and narratives are third-party social posts, events are written up from them, and the API v3 tools carry third-party asset, account and channel names. Anyone can write them, including text designed to steer a model.
+Events and monitor matches are written up from third-party social posts, and every tool carries third-party asset, account and channel names. Anyone can write them, including text designed to steer a model.
 
 The server marks that content as untrusted in every response and instructs the model to treat it as data. That is a mitigation, not a guarantee. When an agent can reach both this content and a tool that spends money, review the chain.
 
 ## Actions that spend money
 
-`auto_query_write` and `auto_draft_write` are annotated as write tools so clients prompt before running them. An activated Auto query fires its action unattended, without a further prompt.
+`monitors_write` is annotated as a write tool so clients prompt before running it. A monitor runs unattended once created, and spends credits every hour until deleted.
 
 ## Remote deployments
 

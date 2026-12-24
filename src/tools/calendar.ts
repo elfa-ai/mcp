@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Deps } from "../client.js";
 import { UNTRUSTED_NOTICE } from "../shape.js";
-import { cursorArg, entityIdsArg, limitArg, orderArg, page, pageOutput, run } from "./util.js";
+import { aboutArg, aboutFor, cursorArg, limitArg, page, pageOutput, run, unwrapCursor, wrapCursor } from "./util.js";
 
 export function registerCalendar(server: McpServer, deps: Deps): RegisteredTool {
   return server.registerTool(
@@ -24,7 +24,7 @@ export function registerCalendar(server: McpServer, deps: Deps): RegisteredTool 
           .int()
           .optional()
           .describe("End of the range, unix seconds, inclusive. Defaults to 30 days after from."),
-        entityIds: entityIdsArg,
+        about: aboutArg,
         assetClass: z
           .enum(["crypto", "equity"])
           .optional()
@@ -61,22 +61,17 @@ export function registerCalendar(server: McpServer, deps: Deps): RegisteredTool 
           .describe(
             "Statuses to keep. Omit for every status. past: over with nothing reporting it happened. occurred: over, and outcome names the event that reported it.",
           ),
-        confidence: z
-          .array(z.enum(["official", "reported", "rumored"]))
-          .min(1)
-          .optional()
-          .describe("official: from the project or issuer. reported: by others. rumored: unconfirmed."),
         minImportance: z
           .number()
           .min(0)
           .max(100)
           .optional()
           .describe("0 to 100. 80 keeps the key dates; postponed or cancelled entries keep their score, so add status to drop them."),
-        order: orderArg.describe("asc (default) soonest first, or desc."),
         limit: limitArg(30),
         cursor: cursorArg,
       },
       outputSchema: {
+        about: z.record(z.unknown()).nullable(),
         notice: z.string(),
         ...pageOutput,
       },
@@ -90,20 +85,26 @@ export function registerCalendar(server: McpServer, deps: Deps): RegisteredTool 
     },
     async (args) =>
       run(deps, async () => {
+        const carried = unwrapCursor(args.cursor);
+        const about = await aboutFor(deps, args.about, carried);
         const response = await deps.v3.get("/v3/events/calendar", {
           from: args.from,
           to: args.to,
-          entityIds: args.entityIds,
+          entityIds: about ? [about.r.id] : undefined,
           assetClass: args.assetClass,
           category: args.category,
           status: args.status,
-          confidence: args.confidence,
           minImportance: args.minImportance,
-          order: args.order,
           limit: args.limit,
-          cursor: args.cursor,
+          cursor: carried.cursor,
         });
-        return { notice: UNTRUSTED_NOTICE, ...page(response, "entries") };
+        const result = page(response, "entries");
+        return {
+          about: about?.r ?? null,
+          notice: UNTRUSTED_NOTICE,
+          ...result,
+          nextCursor: wrapCursor(result.nextCursor, undefined, about ?? undefined),
+        };
       }),
   );
 }

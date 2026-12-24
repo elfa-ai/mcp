@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 interface Manifest {
   tools: Array<{
     name: string;
+    onlyFor?: string;
     summary: string;
     credits: string;
     annotations: { readOnlyHint: boolean };
@@ -30,8 +31,11 @@ const unexposed = manifest.unexposed.map(
   (entry) => `- \`${entry.operationId}\` — ${entry.note}`,
 );
 
+const listed = manifest.tools.filter((tool) => !tool.onlyFor).length;
+const extra = manifest.tools.length - listed;
+
 const table = [
-  `${manifest.tools.length} tools, mapped to every documented \`/v2\` and \`/v3\` operation.`,
+  `${listed} tools${extra ? `, plus ${extra} listed only for some plans` : ""}. Every documented \`/v2\` and \`/v3\` operation maps to a tool or is listed below.`,
   "",
   "| Tool | Mode | Cost | What it does |",
   "| --- | --- | --- | --- |",

@@ -8,7 +8,7 @@ import type { Deps } from "../src/client.js";
 
 const manifest = JSON.parse(
   readFileSync(resolve(import.meta.dirname, "../manifest.json"), "utf8"),
-) as { tools: Array<{ name: string }> };
+) as { tools: Array<{ name: string; onlyFor?: string }> };
 
 function deps(): Deps {
   return {
@@ -38,7 +38,7 @@ describe("server", () => {
     const { tools } = await client.listTools();
 
     expect(tools.map((tool) => tool.name)).toEqual(
-      manifest.tools.map((tool) => tool.name),
+      manifest.tools.filter((tool) => !tool.onlyFor).map((tool) => tool.name),
     );
 
     await server.close();
@@ -77,7 +77,7 @@ describe("server", () => {
     await server.close();
   });
 
-  it("keeps draft and monitor reads and writes in separate tools", async () => {
+  it("keeps monitor reads and writes in separate tools", async () => {
     const { client, server } = await connect();
     const { tools } = await client.listTools();
 
@@ -89,8 +89,6 @@ describe("server", () => {
       return schema.properties?.method?.enum;
     };
 
-    expect(methods("auto_draft")).toEqual(["list", "get"]);
-    expect(methods("auto_draft_write")).toEqual(["upsert", "delete", "convert"]);
     expect(methods("monitors")).toEqual(["list", "get", "matches"]);
     expect(methods("monitors_write")).toEqual(["create", "update", "delete"]);
 
@@ -106,7 +104,7 @@ describe("server", () => {
       .map((tool) => tool.name)
       .sort();
 
-    expect(writers).toEqual(["auto_draft_write", "auto_query_write", "monitors_write"]);
+    expect(writers).toEqual(["monitors_write"]);
 
     await server.close();
   });
@@ -133,42 +131,6 @@ describe("server", () => {
     await server.close();
   });
 
-  it("refuses Auto queries that carry a credential before calling the API", async () => {
-    const { client, server } = await connect();
-    const telegram = {
-      conditions: { AND: [] },
-      actions: [
-        { stepId: "step_1", type: "telegram_bot", params: { botToken: "123:abc", chatId: "1" } },
-      ],
-      expiresIn: "24h",
-    };
-    const signedWebhook = {
-      conditions: { AND: [] },
-      actions: [
-        {
-          stepId: "step_1",
-          type: "llm",
-          params: { callback: { webhook: { url: "https://example.com", signingSecret: "s" } } },
-        },
-      ],
-      expiresIn: "24h",
-    };
-
-    const calls = [
-      { name: "auto_query_write", arguments: { method: "create", query: telegram } },
-      { name: "auto_draft_write", arguments: { method: "upsert", query: telegram } },
-      { name: "auto_validate", arguments: { method: "query", query: signedWebhook } },
-    ];
-
-    for (const call of calls) {
-      const result = await client.callTool(call);
-      expect(result.isError, call.name).toBe(true);
-      expect(JSON.stringify(result.content), call.name).toContain("carries a credential");
-    }
-
-    await server.close();
-  });
-
   it("marks only the tools bounded to the caller's own account as closed world", async () => {
     const { client, server } = await connect();
     const { tools } = await client.listTools();
@@ -178,7 +140,7 @@ describe("server", () => {
       .map((tool) => tool.name)
       .sort();
 
-    expect(closed).toEqual(["api_status", "auto_draft", "auto_query", "auto_validate", "enterprise_docs"]);
+    expect(closed).toEqual(["api_status"]);
 
     await server.close();
   });
@@ -187,12 +149,12 @@ describe("server", () => {
     const { client, server } = await connect();
 
     const result = await client.callTool({
-      name: "mentions",
-      arguments: { mode: "top" },
+      name: "events",
+      arguments: { q: "stablecoin regulation", assetClass: "crypto" },
     });
 
     expect(result.isError).toBe(true);
-    expect(JSON.stringify(result.content)).toContain("ticker");
+    expect(JSON.stringify(result.content)).toContain("assetClass");
 
     await server.close();
   });
@@ -252,7 +214,8 @@ describe("enterprise_docs", () => {
     const [ct, st] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "test", version: "1.0.0" });
     const paths: string[] = [];
-    const server = createServer({
+    const server = createServer(
+      {
       sdk: {} as unknown as Deps["sdk"],
       v3: {
         get: async (path: string) => {
@@ -262,10 +225,29 @@ describe("enterprise_docs", () => {
         send: async () => ({}),
       },
       maxResponseChars: 60000,
-    });
+      },
+      { scopes: [], tier: "enterprise" },
+    );
     await Promise.all([client.connect(ct), server.connect(st)]);
     return { client, server, paths };
   }
+
+  async function listed(entitlements?: { scopes: string[]; tier?: string }) {
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "1.0.0" });
+    const server = createServer(deps(), entitlements);
+    await Promise.all([client.connect(ct), server.connect(st)]);
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    await server.close();
+    return names;
+  }
+
+  it("is listed only for an enterprise key", async () => {
+    expect(await listed({ scopes: [], tier: "enterprise" })).toContain("enterprise_docs");
+    expect(await listed({ scopes: [], tier: "payg" })).not.toContain("enterprise_docs");
+    expect(await listed({ scopes: [] })).not.toContain("enterprise_docs");
+    expect(await listed()).not.toContain("enterprise_docs");
+  });
 
   it("lists the key's docs without an id", async () => {
     const { client, server, paths } = await withDocs(async () => ({ success: true, data: { fragments: docs } }));

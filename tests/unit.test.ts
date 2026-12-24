@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { describeError, missingCredential } from "../src/errors.js";
-import { shapeMention, toResult } from "../src/shape.js";
-import { pickDefined, stripHandle } from "../src/tools/util.js";
+import { toResult } from "../src/shape.js";
+import { pickDefined, unwrapCursor, windowStart, wrapCursor } from "../src/tools/util.js";
 
 describe("config", () => {
   it("defaults to stdio", () => {
@@ -64,34 +64,6 @@ describe("errors", () => {
 });
 
 describe("shape", () => {
-  const mention = {
-    tweetId: "1",
-    link: "https://x.com/a/status/1",
-    mentionedAt: "2026-01-01T00:00:00Z",
-    viewCount: 10,
-    likeCount: 2,
-    repostCount: 1,
-    replyCount: 3,
-    account: { username: "someone", isVerified: true },
-  };
-
-  it("keeps concise output small", () => {
-    expect(Object.keys(shapeMention(mention, "concise"))).toEqual([
-      "at",
-      "by",
-      "link",
-      "views",
-      "likes",
-      "reposts",
-    ]);
-  });
-
-  it("adds the rest under detailed", () => {
-    expect(shapeMention(mention, "detailed")).toMatchObject({
-      replies: 3,
-      verified: true,
-    });
-  });
 
   it("trims oversized payloads, says so, and keeps both views in step", () => {
     const items = Array.from({ length: 500 }, (_, index) => ({
@@ -124,31 +96,29 @@ describe("util", () => {
     expect(pickDefined({ a: 1, b: undefined, c: null })).toEqual({ a: 1, c: null });
   });
 
-  it("normalises handles", () => {
-    expect(stripHandle("@elfa_ai")).toBe("elfa_ai");
-    expect(stripHandle("elfa_ai")).toBe("elfa_ai");
-  });
-});
-
-describe("mentions without an author", () => {
-  it("omits by rather than reporting a null author", () => {
-    const shaped = shapeMention(
-      { link: "https://x.com/i/status/1", mentionedAt: "2026-01-01T00:00:00Z", viewCount: 1 },
-      "concise",
-    );
-
-    expect("by" in shaped).toBe(false);
-    expect(shaped.link).toBeTruthy();
+  it("counts a window back from now", () => {
+    expect(windowStart("24h", 1_000_000)).toBe(1_000_000 - 86_400);
+    expect(windowStart("7d", 1_000_000)).toBe(1_000_000 - 604_800);
   });
 
-  it("keeps by when the endpoint returns an account", () => {
-    const shaped = shapeMention(
-      { mentionedAt: "2026-01-01T00:00:00Z", account: { username: "someone", isVerified: true } },
-      "detailed",
-    );
+  it("carries a server-picked from inside the cursor and back out", () => {
+    const wrapped = wrapCursor("api-cursor", 1234);
+    expect(wrapped).not.toBe("api-cursor");
+    expect(unwrapCursor(wrapped ?? undefined)).toEqual({ cursor: "api-cursor", from: 1234 });
+  });
 
-    expect(shaped.by).toBe("someone");
-    expect(shaped.verified).toBe(true);
+  it("carries what about resolved to, with or without a from", () => {
+    const about = { q: "ETH", r: { id: "eth-id", name: "Ethereum", symbol: "ETH", entityType: "token" } };
+    expect(unwrapCursor(wrapCursor("api-cursor", undefined, about) ?? undefined)).toEqual({ cursor: "api-cursor", about });
+    expect(unwrapCursor(wrapCursor("api-cursor", 1234, about) ?? undefined)).toEqual({ cursor: "api-cursor", from: 1234, about });
+  });
+
+  it("leaves a cursor alone when the caller chose the range, or there is none", () => {
+    expect(wrapCursor("api-cursor", undefined)).toBe("api-cursor");
+    expect(wrapCursor(null, 1234)).toBeNull();
+    expect(unwrapCursor("raw-cursor")).toEqual({ cursor: "raw-cursor" });
+    expect(unwrapCursor("w.not-base64-json")).toEqual({ cursor: "w.not-base64-json" });
+    expect(unwrapCursor(undefined)).toEqual({ cursor: undefined });
   });
 });
 

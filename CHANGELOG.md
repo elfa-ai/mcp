@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Six tools instead of 21**: `events`, `monitors`, `monitors_write`, `mindshare`, `calendar` and `api_status`, plus `enterprise_docs`, now listed only for an enterprise key. The tool list is a fraction of its old size, and the server instructions are a third as long.
+- **`market` is now `mindshare`**, with `view=mindshare` or `view=trending_contracts`. `call_book` is gone.
+- **`events` takes `about`** ("ETH", "$SOL") instead of `entityIds`, resolved for you, so no id lookup is needed. With no time range, events and storylines read the last 24 hours, and a `q` search reads every date the plan allows; `since` takes `1h`, `24h`, `7d` or `30d`, and `from`/`to` an exact range. `level=arcs` takes no time range, and one is refused before any credits are spent. A page cursor keeps the range, and what `about` resolved to, so later pages don't pay for the lookup again. `sort=relevant` with an explicit `from` is refused before any credits are spent. The filters `eventClass`, `eventCategory`, `novelty`, `alertAction`, `hasStoryline`, `notable`, `arcId`, `relation`, `status` and `order` are gone, and so is each event's `impacts`, which the API always returns empty.
+- **`calendar` takes `about`** instead of `entityIds`, resolved once across pages. `confidence` and `order` are gone; `status` stays, so postponed and cancelled entries can be dropped.
+- **`monitors` and `monitors_write` cover Monitors on `/v3/monitors`**: list, get and matches; create, update and delete. Matches come 20 a page by default and 100 at most. The tool text states the cost (2 credits per started hour while live, everything else free), that only new items match, what `status: ended` means, and what to do on a `409` or a `503`.
+
+### Removed
+
+- `verify`, `entities`, `prediction_markets`, `calls`, `top_accounts`, `mentions`, `trending`, `narratives`, `market_chat` and the six `auto_*` tools. Rule alerts are no longer in the MCP. `manifest.json` lists the operations as unexposed.
+- **Rules you already created keep running** until they finish triggering or expire, 30 days after creation at most (their `expiresIn`). To stop one earlier, call `POST /v2/auto/queries/{queryId}/cancel` with the same API key that created it. A rule created through a browser sign-in has no API key you can use for that call, so it runs until it finishes or expires.
+
 ## 5.2.0
 
 ### Added

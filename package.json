@@ -1,7 +1,7 @@
 {
   "name": "@elfa-ai/mcp",
   "version": "5.2.0",
-  "description": "Model Context Protocol server for Elfa. Get events, answers, verdicts and alerts from social and web data.",
+  "description": "Model Context Protocol server for Elfa. Get events, answers and alerts from social and web data.",
   "license": "MIT",
   "author": "Elfa AI",
   "type": "module",

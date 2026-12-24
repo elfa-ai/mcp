@@ -33,28 +33,44 @@ describe("hasScope", () => {
 });
 
 describe("plan-gated tools", () => {
-  it("lists market_chat with the upgrade path and never calls the API", async () => {
-    const chat = vi.fn();
-    const client = await connect(deps({ chat } as never), ["key-status", "data/top-mentions"]);
+  it("lists each data tool with the upgrade path and never calls the API", async () => {
+    const get = vi.fn(async () => ({}));
+    const d: Deps = { sdk: {} as Deps["sdk"], v3: { get, send: async () => ({}) }, maxResponseChars: 60000 };
+    const client = await connect(d, ["key-status"]);
 
     const { tools } = await client.listTools();
-    const tool = tools.find((t) => t.name === "market_chat");
-    expect(tool?.description).toMatch(/^Requires a higher-tier plan than this API key has/);
-    expect(tool?.description).toContain(UPGRADE_URL);
+    for (const name of ["events", "mindshare", "calendar"]) {
+      const tool = tools.find((t) => t.name === name);
+      expect(tool?.description, name).toMatch(/^Requires a higher-tier plan than this API key has/);
+      expect(tool?.description, name).toContain(UPGRADE_URL);
+    }
 
-    const result = await client.callTool({
-      name: "market_chat",
-      arguments: { analysisType: "chat", message: "hi" },
-    });
-    expect(result.isError).toBe(true);
-    expect(JSON.stringify(result.content)).toContain("requires a higher-tier plan");
-    expect(chat).not.toHaveBeenCalled();
+    const calls = [
+      { name: "events", arguments: { about: "ETH" } },
+      { name: "mindshare", arguments: {} },
+      { name: "calendar", arguments: {} },
+    ];
+    for (const call of calls) {
+      const result = await client.callTool(call);
+      expect(result.isError, call.name).toBe(true);
+      expect(JSON.stringify(result.content), call.name).toContain("requires a higher-tier plan");
+    }
+    expect(get).not.toHaveBeenCalled();
   });
 
-  it("leaves market_chat alone for a key with the chat scope", async () => {
-    const client = await connect(deps(), ["key-status", "chat"]);
+  it("never locks the monitors tools", async () => {
+    const client = await connect(deps(), ["key-status"]);
     const { tools } = await client.listTools();
-    expect(tools.find((t) => t.name === "market_chat")?.description).not.toMatch(/higher-tier plan/);
+    for (const name of ["monitors", "monitors_write", "api_status"]) {
+      expect(tools.find((t) => t.name === name)?.description, name).not.toMatch(/higher-tier plan/);
+    }
+  });
+
+  it("leaves a data tool alone for a key with its scope", async () => {
+    const client = await connect(deps(), ["key-status", "events/*"]);
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === "events")?.description).not.toMatch(/higher-tier plan/);
+    expect(tools.find((t) => t.name === "mindshare")?.description).toMatch(/higher-tier plan/);
   });
 
   it("leaves every tool alone when the scopes are unknown", async () => {
@@ -68,6 +84,11 @@ describe("fetchEntitlements", () => {
   it("returns the key's scopes", async () => {
     const d = deps({ getApiKeyStatus: async () => ({ data: { scopes: ["chat"] } }) } as never);
     await expect(fetchEntitlements(d)).resolves.toEqual({ scopes: ["chat"] });
+  });
+
+  it("returns the key's tier when key-status names one", async () => {
+    const d = deps({ getApiKeyStatus: async () => ({ data: { scopes: ["events/*"], tier: "enterprise" } }) } as never);
+    await expect(fetchEntitlements(d)).resolves.toEqual({ scopes: ["events/*"], tier: "enterprise" });
   });
 
   it("fails open on an error or a response without scopes", async () => {

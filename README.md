@@ -1,10 +1,10 @@
 # Elfa MCP
 
-Model Context Protocol server for [Elfa](https://docs.elfa.ai). Get events, answers, verdicts and alerts from social and web data.
+Model Context Protocol server for [Elfa](https://docs.elfa.ai). Get events, answers and alerts from social and web data.
 
 Elfa indexes social media and web pages, and turns them into high-intent events and entities. Your agent can query them, ask about them, or get an alert when they happen.
 
-The tools cover [Data](https://docs.elfa.ai/enrich/overview), [Explain](https://docs.elfa.ai/explain/overview), [Verify](https://docs.elfa.ai/verify/overview), [Monitors](https://docs.elfa.ai/monitors/overview) and [Auto](https://docs.elfa.ai/auto/overview), plus the older [Social data (v2)](https://docs.elfa.ai/legacy/social-data) endpoints. Works with any MCP client, either signed in to the hosted server or running locally with an API key.
+Six tools: `events` is the feed of what happened, `monitors` and `monitors_write` watch for something said in plain words and report each match, and `mindshare`, `calendar` and `api_status` cover attention, scheduled dates and your plan. They are built on [Data](https://docs.elfa.ai/enrich/overview) and [Monitors](https://docs.elfa.ai/monitors/overview). Works with any MCP client, either signed in to the hosted server or running locally with an API key.
 
 ## Install
 
@@ -63,68 +63,90 @@ Ask *"Use Elfa's api_status tool and tell me my plan, my remaining requests and 
 
 Upstream requests identify themselves as `User-Agent: elfa-mcp/<version> (<transport>; client=<app>)`. On stdio, `<app>` is the MCP client's name and version from the handshake; over HTTP, it is the connecting client's own `User-Agent` header. Set `User-Agent` in `ELFA_EXTRA_HEADERS` to send your own instead.
 
-The timeout is high and retries are off on purpose. `narratives` and `market_chat` are LLM-backed and can take over a minute, and they cost credits per attempt, so a silent retry would bill you again for a call you never saw. `ELFA_RETRIES` applies to the whole server, so raising it also retries `narratives`, and each retry is charged. `market_chat`, `verify` and `monitors_write` are never retried, whatever `ELFA_RETRIES` says.
-
-Some MCP clients apply their own timeout, often around 60 seconds. `narratives` and `market_chat` can exceed that; the request still completes and is still charged, even if the client gives up first.
+Retries are off on purpose. Most calls cost credits per attempt, so a silent retry would bill you again for a call you never saw. `ELFA_RETRIES` applies to the whole server, and each retry is charged. `monitors_write` is never retried, whatever `ELFA_RETRIES` says.
 
 ## Tools
 
 <!-- tools:start -->
 
-22 tools, mapped to every documented `/v2` and `/v3` operation.
+6 tools, plus 1 listed only for some plans. Every documented `/v2` and `/v3` operation maps to a tool or is listed below.
 
 | Tool | Mode | Cost | What it does |
 | --- | --- | --- | --- |
-| `api_status` | read | Free | Check API key tier, credit usage and remaining requests, and historyFrom, how far back events, market and calls read. Also confirms the API is reachable. |
-| `enterprise_docs` | read | Free | Docs for the enterprise endpoints this key can call, which the public docs do not list: a list without an id, one endpoint's full docs with one. |
-| `entities` | read | 1 per call | Resolve a ticker, $cashtag, name, @handle, contract address, CoinGecko id, FIGI or CIK to the entity id that events and calls take. Matches exactly, it is not a search. |
-| `events` | read | 1, plus 1 per event or 2 per storyline or arc | What is happening in crypto and equity markets. level=events for what happened and how prices reacted, level=storylines for one development threaded over days, level=arcs for storylines grouped into a larger movement. Searchable by topic. |
-| `calendar` | read | 1, plus 1 per entry | What is scheduled across crypto, equities and macro: launches, unlocks, votes, listings, earnings, data releases, rate decisions and more, soonest first, with how reliable each date is. |
-| `prediction_markets` | read | 1 per call | The open Polymarket and Kalshi markets that events, storylines or arcs bear on, and how their odds moved around the story. |
-| `market` | read | call_book 2, mindshare 5, trending_contracts 5 (plus 5 over a 24 hour range), doubled for limit over 50 | Whole-market views for crypto or equities. view=mindshare ranks assets by share of attention, view=call_book is the crowd's long/short lean hour by hour, view=trending_contracts ranks contract addresses by how many posts pasted them. |
-| `calls` | read | 1, plus 1 per call or 2 per episode; positioning 2 | Positions accounts take in posts. level=calls for each post that takes or changes a position, level=episodes for each position from open to close with the author's track record, level=positioning for open longs and shorts on one asset now. |
-| `top_accounts` | read | 5 by standing, 25 by a track metric, doubled for limit over 50 | X accounts ranked by standing (how much other accounts engage with them) or, with metric, by their track record as callers (alphaScore, hitRate, avgReturn). |
-| `verify` | read | 1 per call, whatever the verdict | Check whether one claim is true against recent X posts, public Telegram channels and web pages. Returns a verdict (supported, contradicted or notEnoughEvidence), its probabilities and links to the evidence, and can answer a yes/no, choice or score question from the same evidence. |
-| `monitors` | read | Free | Read side of Monitors: list this key's monitors, read one, and page through a monitor's matches. |
-| `monitors_write` | write | 2 per started hour while live; update and delete free | Create, update or delete a monitor, which watches new Elfa events and the web for something described in one sentence and sends each match to a signed webhook until deleted. |
-| `auto_build` | read | 1 plus LLM usage | Turn a plain-language monitoring request into an EQL query. Returns a draft to validate and activate, it does not activate anything itself. |
-| `auto_validate` | read | Free | Check EQL syntax and get a cost estimate before activating, or check that a symbol has market data on a venue. |
-| `auto_query` | read | 1 for list, executions and execution; get, sessions and session free | Read side of Auto: list queries, poll one query, and read its executions and LLM sessions. |
-| `auto_query_write` | write | 5 plus LLM usage to create, free to cancel or delete | Activate, cancel or delete an Auto query. Activated queries run unattended and fire their action when conditions are met. |
-| `auto_draft` | read | 1 per call | Read side of Auto drafts: list saved drafts and read one. Drafts are queries parked without activating; they never evaluate or fire. |
-| `auto_draft_write` | write | 1 to upsert or delete, convert costs the same as creating a query | Create, update, delete or activate an Auto draft. Converting a draft activates it as a live query that runs unattended. |
-| `mentions` | read | 1 per call | Social mentions from X and Telegram. mode=top ranks a ticker's mentions by engagement, mode=search filters by keyword or account, mode=news returns the token news feed, which is X posts from accounts tagged as news sources rather than articles from news outlets. |
-| `trending` | read | 1 per call | What is gaining social attention. scope=tokens for tickers, scope=contracts_twitter or scope=contracts_telegram for contract addresses. |
-| `narratives` | read | 5, or 1 when empty | Written narrative analysis with source links. scope=market extracts market-wide narratives, scope=keywords summarises events for specific keywords. |
-| `market_chat` | read | Varies by speed | Ask for written market analysis. Supports conversational chat, macro overview, quick summary, token intro, token analysis and account analysis. |
+| `events` | read | 1, plus 1 per event or 2 per storyline or arc. Resolving about adds 1 | The feed of what is happening in crypto and equity markets: events, storylines and arcs. Filter by asset with about ("ETH") or by topic with q. Reads the last 24 hours unless given a wider range. |
+| `monitors` | read | Free | Read the user's monitors and the matches each one found, kept for 30 days. |
+| `monitors_write` | write | 2 per started hour while live (48 a day). Changing and deleting are free | Start, change or stop a monitor: a plain-words query matched against each new Elfa event and an hourly web search, with each match POSTed to an https webhook. |
+| `mindshare` | read | 5 (trending contracts plus 5 over a 24 hour range), doubled for limit over 50 | What the market is paying attention to: assets ranked by share of attention, or contract addresses ranked by how many posts pasted them. |
+| `calendar` | read | 1, plus 1 per entry. Resolving about adds 1 | What is scheduled across crypto, equities and macro: launches, unlocks, votes, listings, earnings, data releases and rate decisions, soonest first. |
+| `api_status` | read | Free | Check the plan, credit usage and remaining requests, and historyFrom, how far back events read. Also confirms the API is reachable. |
+| `enterprise_docs` | read | Free | Listed only for an enterprise key. Docs for the enterprise endpoints this key can call, which the public docs do not list. |
 
 Not exposed as tools:
 
-- `chat-stream-v2` — A tool call returns one result, so streaming adds nothing. market_chat covers the same analysis.
-- `auto-stream-queries-v2` — Long lived streams have no tool equivalent. Poll with auto_query.
-- `auto-stream-query-v2` — Long lived streams have no tool equivalent. Poll with auto_query.
-- `getAccountSmartStats-v2` — Deprecated and not maintained, so no tool wraps it. To rank accounts, use top_accounts; mentions with mode=search returns per-post engagement metrics with the posting account.
+- `chat-stream-v2` — A tool call returns one result, so streaming adds nothing.
+- `auto-stream-queries-v2` — Rule alerts are not available in the MCP.
+- `auto-stream-query-v2` — Rule alerts are not available in the MCP.
+- `getAccountSmartStats-v2` — Deprecated and not maintained, so no tool wraps it.
+- `chat-v2` — Explain is outside the core menu. Call it through the API or an SDK.
+- `verify-v3` — Not available in the MCP.
+- `auto-chat-v2` — Rule alerts are not available in the MCP.
+- `auto-validate-query-v2` — Rule alerts are not available in the MCP.
+- `auto-list-queries-v2` — Rule alerts are not available in the MCP.
+- `auto-poll-query-v2` — Rule alerts are not available in the MCP.
+- `auto-list-executions-v2` — Rule alerts are not available in the MCP.
+- `auto-create-query-v2` — Rule alerts are not available in the MCP.
+- `auto-cancel-query-v2` — Rule alerts are not available in the MCP.
+- `auto-delete-query-v2` — Rule alerts are not available in the MCP.
+- `prediction-markets-list-v3` — Outside the core menu. Call it through the API or an SDK.
+- `call-book-crypto-v3` — Not available in the MCP.
+- `call-book-equity-v3` — Not available in the MCP.
+- `top-accounts-v3` — Outside the core menu. Call it through the API or an SDK.
+- `calls-list-v3` — Not available in the MCP.
+- `call-episodes-list-v3` — Not available in the MCP.
+- `positioning-v3` — Not available in the MCP.
+- `auto-list-query-drafts-v2` — Rule alerts are not available in the MCP.
+- `auto-get-query-draft-v2` — Rule alerts are not available in the MCP.
+- `auto-upsert-query-draft-v2` — Rule alerts are not available in the MCP.
+- `auto-delete-query-draft-v2` — Rule alerts are not available in the MCP.
+- `auto-convert-query-draft-v2` — Rule alerts are not available in the MCP.
+- `auto-validate-query-draft-v2` — Rule alerts are not available in the MCP.
+- `auto-validate-symbol-v2` — Rule alerts are not available in the MCP.
+- `auto-get-execution-v2` — Rule alerts are not available in the MCP.
+- `auto-list-sessions-v2` — Rule alerts are not available in the MCP.
+- `auto-get-session-v2` — Rule alerts are not available in the MCP.
+- `getTopMentions-v2` — Social data (v2) is legacy. events covers what happened.
+- `getKeywordMentions-v2` — Social data (v2) is legacy. events covers what happened.
+- `getTokenNews-v2` — Social data (v2) is legacy. events covers what happened.
+- `getTrendingTokens-v2` — Social data (v2) is legacy. mindshare ranks assets and contract addresses by attention.
+- `getTrendingCAsTwitter-v2` — Social data (v2) is legacy. mindshare ranks assets and contract addresses by attention.
+- `getTrendingCAsTelegram-v2` — Social data (v2) is legacy. mindshare ranks assets and contract addresses by attention.
+- `getTrendingNarratives-v2` — Social data (v2) is legacy. events level=storylines and arcs thread developments together.
+- `getEventSummary-v2` — Social data (v2) is legacy. events level=storylines and arcs thread developments together.
 
 <!-- tools:end -->
 
-Some tools depend on the plan: today `market_chat`, which needs a higher-tier plan than the free one, and the API v3 tools and `verify` on a key whose scopes leave them out. At startup (stdio) or per request (HTTP, cached for a minute per key), the server reads the key's scopes from `/v2/key-status`. A tool the plan doesn't include stays listed, but its description says it needs a higher-tier plan, and calling it returns the upgrade link without calling the API or spending credits. If the scopes can't be read within 3 seconds, every tool is listed as usual and the API decides.
+Some tools depend on the plan: `events`, `mindshare` and `calendar` on a key whose scopes leave them out. At startup (stdio) or per request (HTTP, cached for a minute per key), the server reads the key's scopes from `/v2/key-status`. A tool the plan doesn't include stays listed, but its description says it needs a higher-tier plan, and calling it returns the upgrade link without calling the API or spending credits. If the scopes can't be read within 3 seconds, every tool is listed as usual and the API decides.
 
-`monitors` and `monitors_write` are never locked by the server. On a key without Monitors, the API refuses the call with `403`.
+`monitors` and `monitors_write` are never locked by the server. On a key without Monitors, the API refuses them with `403`. `enterprise_docs` is listed only when the key is on the enterprise plan.
 
 Streaming endpoints stay available through the [SDKs](https://docs.elfa.ai/integrations/overview#sdks) for applications that can consume SSE.
 
-### Data, Verify and Monitors
+### Events
 
-`entities`, `events`, `calendar`, `prediction_markets`, `market`, `calls` and `top_accounts` read [Data](https://docs.elfa.ai/enrich/overview): events, storylines and arcs; scheduled dates; the prediction markets a story bears on; call books, mindshare and trending contracts; calls, call episodes and positioning; ranked accounts. They cover crypto and equities and are open to every plan. Each call costs credits, priced per endpoint on the [pricing page](https://docs.elfa.ai/platform/pricing#api-v3).
-
-- Filters take entity ids, not tickers. Resolve an asset with `entities` first and reuse the id.
-- Times are unix seconds. Milliseconds are refused.
+- Pass an asset as `about`, as you hold it: `"ETH"`, `"$SOL"`, `"Solana"` or a contract address. The server resolves it to an id, which costs 1 credit, and returns what it matched as `about` so the agent can check it.
+- With no time range, `events` and `storylines` read the last 24 hours, and a `q` search reads every date the plan allows. `since` takes `1h`, `24h`, `7d` or `30d`; `from` and `to` take an exact range in unix seconds. `level=arcs` takes no time range: it lists the movements still active. A page cursor keeps the range, and what `about` resolved to, so later pages don't pay for the lookup again.
 - How far back a key reads depends on its plan. `api_status` returns it as `historyFrom`.
 
-`verify` and the Monitors tools are open to every plan too.
+### Monitors
 
-- [`verify`](https://docs.elfa.ai/verify/overview) checks one claim against X posts and public Telegram channels from the last 7 days, and web pages, and returns `supported`, `contradicted` or `notEnoughEvidence` with links to the evidence. It costs 1 credit whatever the verdict; errors cost nothing.
-- [Monitors](https://docs.elfa.ai/monitors/overview) watch new Elfa events and the open web for a query written in plain words, and POST each match to your https webhook, signed with [Standard Webhooks](https://www.standardwebhooks.com/). `monitors_write` creates, changes and deletes them; `monitors` lists them and reads back the last 30 days of matches. A live monitor costs 2 credits for each started hour until you delete it; every other Monitors call is free. A key holds 20 live monitors. Creating one returns `webhookSecret`, which verifies the signatures; `monitors` `method=get` returns it again.
+A monitor matches a query in plain words, by meaning, against each new Elfa event and an hourly web search, and POSTs each match to your https webhook, signed with [Standard Webhooks](https://www.standardwebhooks.com/). Only items that appear after you create it match: the first web search, about an hour after create, only records a baseline. Matches are kept for 30 days. See [Monitors](https://docs.elfa.ai/monitors/overview).
+
+- A monitor costs 2 credits for each started hour it is live: 48 a day, 1,440 for 30 days. Reading, changing and deleting are free. It runs until deleted, so the server instructions tell the agent to show the user the query, the webhook and the cost, and get a yes, before creating one.
+- A key holds 20 live monitors. Creating one returns `webhookSecret`, which verifies the signatures.
+- `status` is `active` or `ended`. Elfa ends a monitor when the key can't pay for an hour, and sends no webhook when it does. An ended monitor can't be changed: create a new one. Deleting it clears it from the list.
+- A monitor takes one change at a time. A `409` means a change is still being applied, so wait a minute and resend, or that the monitor has ended. If a change returns `503`, wait a minute and read the monitor before retrying.
+
+There is no push channel over MCP. Read matches with `monitors` `method=matches`, 20 a page by default and 100 at most. A cursor works only with the monitor that returned it.
 
 ### Where this differs from the raw API
 
@@ -132,27 +154,12 @@ The tools deliberately do not inherit every API default, because an agent pays f
 
 | | API | Here | Why |
 | --- | --- | --- | --- |
-| `pageSize` | 10 to 50 depending on endpoint, max 100 | 10 | Page through rather than pull everything |
-| `limit` on v3 tools | 10, 20 or 50 depending on endpoint, max 30, 100 or 200 | 10 | Page with `cursor` rather than pull everything |
-| `speed` on chat | `expert` | `fast` | Cheaper by default, ask for `expert` when depth matters |
-| Mention fields | full record | high signal fields | Pass `verbosity: "detailed"` for the rest |
+| `limit` | 10, 20 or 50 depending on endpoint, max 30, 100 or 200 | 10 | Page with `cursor` rather than pull everything |
+| Asset filters | entity ids | a ticker, name or address in `about` | One call instead of two |
+| Time range on `events` | `from` required | last 24 hours by default | Fewer failed calls |
 | Large responses | returned whole | trimmed to fit, with a note | Keeps one call from filling the context window |
 
-Every value is still settable per call: `pageSize` accepts up to 100, and `limit` up to the endpoint's maximum.
-
-## Auto
-
-Auto queries run unattended. Once armed, a query keeps evaluating and fires its action without asking again.
-
-The flow is three steps:
-
-1. `auto_build` — describe what to watch in plain language, get EQL back
-2. `auto_validate` — check the syntax and get the credit cost
-3. `auto_query_write` — activate it
-
-Actions can notify you, call a webhook, message a Telegram bot, or run an LLM analysis.
-
-There is no push channel over MCP. Poll `auto_query` with `method=get`, and wait for the returned `pollAfterSeconds` between calls.
+Every value is still settable per call: `limit` up to the endpoint's maximum.
 
 ## Remote server
 
@@ -225,7 +232,7 @@ Notes:
 `api_status` is the fastest way to tell an auth problem from a credit problem.
 
 
-Mentions, news and narratives return third-party social text that anyone can write, events are written up from it, and the v3 tools carry third-party asset, account and channel names. The server marks it as untrusted in every response, and the server instructions tell the model to treat it as data. Keep that in mind before letting an agent chain from that content into `auto_query_write`.
+Events and monitor matches are written up from third-party posts that anyone can write, and every tool carries third-party asset, account and channel names. The server marks it as untrusted in every response, and the server instructions tell the model to treat it as data. Keep that in mind before letting an agent chain from that content into `monitors_write`.
 
 ## Development
 
