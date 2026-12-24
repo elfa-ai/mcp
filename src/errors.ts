@@ -45,6 +45,12 @@ export function describeError(error: unknown): string {
     case 404:
       return `Not found: ${detail}. Confirm the id or username exists before retrying.`;
     case 409:
+      if (codeOf(error) === "ERR_PLAN_LIMIT_EXCEEDED") {
+        return `Plan limit reached: ${detail}. The key already has 20 live monitors or its limit of live alerts. Delete a monitor first; retrying will not help.`;
+      }
+      if (codeOf(error) === "ERR_CONFLICT") {
+        return `Conflict: ${detail}. Either an earlier change to this monitor is still being applied, so wait a minute and send it again, or the monitor has ended and cannot be changed, so create a new one. monitors method=get shows its status.`;
+      }
       return `Conflicting state: ${detail}. Re-read the current state and retry with values that match it.`;
     case 422:
       return `Validation failed: ${detail}. Fix the reported fields and retry.`;

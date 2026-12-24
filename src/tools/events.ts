@@ -4,18 +4,17 @@ import type { Deps } from "../client.js";
 import { UNTRUSTED_NOTICE } from "../shape.js";
 import {
   aboutArg,
+  aboutFor,
   cursorArg,
   fail,
   idsArg,
   limitArg,
   page,
   pageOutput,
-  resolveAbout,
   run,
   sinceArg,
   v3ToArg,
   windowStart,
-  type Resolved,
   unwrapCursor,
   wrapCursor,
 } from "./util.js";
@@ -34,7 +33,7 @@ export function registerEvents(server: McpServer, deps: Deps): RegisteredTool {
     {
       title: "Events",
       description:
-        "The feed of what is happening in crypto and equity markets, built from posts and pages across many sources. level=events (default): each thing that happened, what it names and how prices reacted where measured. level=storylines: one development threaded over days. level=arcs: storylines grouped into a larger movement. Filter by asset with about, or by topic with q. With no time range it reads the last 24 hours. For history, pass since or from, back as far as the plan allows (historyFrom in api_status). To check whether a claim is true, use search. Not returned: post text, a sentiment score or a price.",
+        "The feed of what is happening in crypto and equity markets, built from posts and pages across many sources. level=events (default): each thing that happened, what it names and how prices reacted where measured. level=storylines: one development threaded over days. level=arcs: storylines grouped into a larger movement. Filter by asset with about, or by topic with q. With no time range, events and storylines read the last 24 hours, and a q search reads every date the plan allows. For an exact window, pass since or from, back as far as historyFrom in api_status. level=arcs takes no time range: it lists the movements still active. Not returned: post text, a sentiment score or a price.",
       inputSchema: {
         level: z
           .enum(["events", "storylines", "arcs"])
@@ -96,15 +95,17 @@ export function registerEvents(server: McpServer, deps: Deps): RegisteredTool {
       if (args.q && args.assetClass) {
         return fail("q ranks by relevance and cannot be combined with assetClass. Drop one and retry.");
       }
+      if (level === "arcs" && (args.since || args.from !== undefined || args.to !== undefined)) {
+        return fail("level=arcs takes no time range: it lists the movements still active. Drop since, from and to, or read level=storylines for a range.");
+      }
       if (args.sort === "relevant" && args.from !== undefined) {
         return fail("sort=relevant ranks the last 24 hours and takes no from. Drop one and retry.");
       }
 
       return run(deps, async () => {
-        const about: Resolved | null = args.about ? await resolveAbout(deps, args.about) : null;
-
         const target = LEVELS[level];
         const carried = unwrapCursor(args.cursor);
+        const about = await aboutFor(deps, args.about, carried);
         const windowed = level !== "arcs" && args.sort !== "relevant";
         const defaultWindow = windowed && !args.ids && !args.q;
         const picked =
@@ -114,10 +115,10 @@ export function registerEvents(server: McpServer, deps: Deps): RegisteredTool {
         const from = args.from ?? picked;
         const response = await deps.v3.get(target.path, {
           q: args.q,
-          from: level === "arcs" ? undefined : from,
+          from,
           to: args.to,
           [target.ids]: args.ids,
-          entityIds: about ? [about.id] : undefined,
+          entityIds: about ? [about.r.id] : undefined,
           eventType: args.eventType,
           implication: args.implication,
           assetClass: args.assetClass,
@@ -128,10 +129,10 @@ export function registerEvents(server: McpServer, deps: Deps): RegisteredTool {
         const result = page(response, target.key);
         return {
           level,
-          about,
+          about: about?.r ?? null,
           notice: UNTRUSTED_NOTICE,
           ...result,
-          nextCursor: wrapCursor(result.nextCursor, picked),
+          nextCursor: wrapCursor(result.nextCursor, picked, about ?? undefined),
         };
       });
     },

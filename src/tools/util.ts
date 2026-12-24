@@ -4,12 +4,6 @@ import type { Deps } from "../client.js";
 import { describeError } from "../errors.js";
 import { asArray, errorResult, toResult } from "../shape.js";
 
-export const eqlQueryArg = z
-  .record(z.unknown())
-  .describe(
-    "EQL query as a JSON object, not a string, with conditions, actions and expiresIn. monitors method=draft_rule drafts one inside its response text. Actions are notify or webhook: a query carrying a credential, such as a telegram_bot botToken or a webhook signingSecret, is refused.",
-  );
-
 export const v3ToArg = z
   .number()
   .int()
@@ -28,13 +22,13 @@ export const cursorArg = z
   .optional()
   .describe("nextCursor from the previous reply. Change any argument but limit and it fails; start again without it.");
 
-export function limitArg(max: number) {
+export function limitArg(max: number, fallback = 10) {
   return z
     .number()
     .int()
     .min(1)
     .max(max)
-    .default(10)
+    .default(fallback)
     .describe(
       `Items per page, up to ${max}. Keep it small and page with cursor rather than asking for everything at once.`,
     );
@@ -57,33 +51,6 @@ export function page(
     hasMore: response.hasMore === true,
     servedFrom: typeof response.servedFrom === "number" ? response.servedFrom : null,
   };
-}
-
-const CREDENTIAL_FIELDS = new Set(["bottoken", "signingsecret"]);
-
-function credentialField(value: unknown): string | undefined {
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = credentialField(item);
-      if (found) return found;
-    }
-    return undefined;
-  }
-  if (typeof value !== "object" || value === null) return undefined;
-  for (const [key, entry] of Object.entries(value)) {
-    if (CREDENTIAL_FIELDS.has(key.toLowerCase())) return key;
-    const found = credentialField(entry);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-export function rejectCredentials(query: unknown): CallToolResult | undefined {
-  const field = credentialField(query);
-  if (!field) return undefined;
-  return errorResult(
-    `The query carries a credential in ${field}. This server never accepts credentials as tool arguments, so telegram_bot actions and webhook signing secrets cannot be set here. Use a notify action, or a webhook without signingSecret, and set those up through the Elfa API directly.`,
-  );
 }
 
 export function run(
@@ -164,26 +131,55 @@ export async function resolveAbout(
 
 const CURSOR_PREFIX = "w.";
 
+/** The entity an `about` value resolved to, kept with the text it came from. */
+export interface CarriedAbout {
+  q: string;
+  r: Resolved;
+}
+
+export interface Carried {
+  cursor?: string;
+  from?: number;
+  about?: CarriedAbout;
+}
+
 /**
  * A page cursor works only with the arguments it was issued for. When the
  * server picked `from` itself (a since window or the default one), the cursor
- * carries that `from`, so the next page asks for exactly the same range.
+ * carries that `from`, so the next page asks for exactly the same range. It
+ * also carries what `about` resolved to, so later pages skip the paid lookup.
  */
-export function wrapCursor(cursor: string | null, from: number | undefined): string | null {
-  if (cursor === null || from === undefined) return cursor;
-  return CURSOR_PREFIX + Buffer.from(JSON.stringify({ c: cursor, f: from })).toString("base64url");
+export function wrapCursor(cursor: string | null, from: number | undefined, about?: CarriedAbout): string | null {
+  if (cursor === null || (from === undefined && about === undefined)) return cursor;
+  return CURSOR_PREFIX + Buffer.from(JSON.stringify({ c: cursor, f: from, a: about })).toString("base64url");
 }
 
-export function unwrapCursor(cursor: string | undefined): { cursor?: string; from?: number } {
+const isResolved = (value: unknown): value is Resolved =>
+  typeof value === "object" && value !== null && typeof (value as Resolved).id === "string";
+
+export function unwrapCursor(cursor: string | undefined): Carried {
   if (!cursor?.startsWith(CURSOR_PREFIX)) return { cursor };
   try {
     const parsed = JSON.parse(Buffer.from(cursor.slice(CURSOR_PREFIX.length), "base64url").toString()) as {
       c?: unknown;
       f?: unknown;
+      a?: { q?: unknown; r?: unknown };
     };
-    if (typeof parsed.c === "string" && typeof parsed.f === "number") return { cursor: parsed.c, from: parsed.f };
+    if (typeof parsed.c === "string") {
+      const carried: Carried = { cursor: parsed.c };
+      if (typeof parsed.f === "number") carried.from = parsed.f;
+      if (typeof parsed.a?.q === "string" && isResolved(parsed.a.r)) carried.about = { q: parsed.a.q, r: parsed.a.r };
+      if (carried.from !== undefined || carried.about) return carried;
+    }
   } catch {
     // not one of ours: pass it through as is
   }
   return { cursor };
+}
+
+/** Resolves `about`, reusing what the cursor carried when it was issued for the same text. */
+export async function aboutFor(deps: Deps, about: string | undefined, carried: Carried): Promise<CarriedAbout | null> {
+  if (!about) return null;
+  if (carried.about?.q === about) return carried.about;
+  return { q: about, r: await resolveAbout(deps, about) };
 }

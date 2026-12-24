@@ -323,7 +323,6 @@ describe("events", () => {
   it("sends no from where the API takes none", async () => {
     for (const args of [
       { level: "arcs" },
-      { level: "arcs", since: "7d" },
       { sort: "relevant" },
       { sort: "relevant", since: "7d", about: "SOL" },
       { q: "stablecoin regulation" },
@@ -335,7 +334,38 @@ describe("events", () => {
       expect(r.isError, JSON.stringify(r.content)).toBeFalsy();
       const feed = get.mock.calls.find(([path]) => path !== "/v3/entities") as unknown as [string, V3Params];
       expect(feed[1].from, JSON.stringify(args)).toBeUndefined();
+      expect(feed[1].to, JSON.stringify(args)).toBeUndefined();
     }
+  });
+
+  it("refuses a time range on arcs, without a call", async () => {
+    const get = vi.fn(list("arcs"));
+    for (const args of [
+      { level: "arcs", since: "7d" },
+      { level: "arcs", from: 1790000000 },
+      { level: "arcs", to: 1790000000 },
+    ]) {
+      const r = await call(get, "events", args);
+      expect(r.isError, JSON.stringify(args)).toBe(true);
+      expect(JSON.stringify(r.content)).toContain("level=arcs takes no time range");
+    }
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("resolves about once, and carries it to later pages", async () => {
+    const first = withEntities("events");
+    const r = await call(first, "events", { about: "ETH" });
+    const cursor = r.structuredContent?.nextCursor as string;
+
+    const second = withEntities("events");
+    const next = await call(second, "events", { about: "ETH", cursor });
+    expect(second).not.toHaveBeenCalledWith("/v3/entities", expect.anything());
+    expect(paramsOf(second, "/v3/events")).toMatchObject({ entityIds: ["eth-id"], cursor: "next" });
+    expect(next.structuredContent?.about).toMatchObject({ id: "eth-id" });
+
+    const changed = withEntities("events");
+    await call(changed, "events", { about: "SOL", cursor });
+    expect(changed).toHaveBeenCalledWith("/v3/entities", { q: "SOL", entityType: undefined, limit: 1 });
   });
 
   it("refuses an exact from with sort=relevant, without a call", async () => {
@@ -432,6 +462,7 @@ describe("calendar", () => {
       entityIds: undefined,
       assetClass: undefined,
       category: ["unlock", "macro"],
+      status: undefined,
       minImportance: 80,
       limit: 10,
       cursor: undefined,
@@ -442,244 +473,148 @@ describe("calendar", () => {
     const bogus = vi.fn(list("entries"));
     expect((await call(bogus, "calendar", { minImportance: 101 })).isError).toBe(true);
     expect((await call(bogus, "calendar", { category: ["birthday"] })).isError).toBe(true);
+    expect((await call(bogus, "calendar", { status: ["delayed"] })).isError).toBe(true);
     expect(bogus).not.toHaveBeenCalled();
   });
 
-  it("resolves about to an entity id", async () => {
+  it("drops postponed and cancelled entries with status", async () => {
+    const get = vi.fn(list("entries"));
+    await call(get, "calendar", { minImportance: 80, status: ["scheduled", "rescheduled"] });
+    expect(paramsOf(get, "/v3/events/calendar")).toMatchObject({ minImportance: 80, status: ["scheduled", "rescheduled"] });
+  });
+
+  it("resolves about to an entity id once across pages", async () => {
     const get = withEntities("entries");
     const r = await call(get, "calendar", { about: "ETH" });
     expect(get).toHaveBeenCalledWith("/v3/entities", { q: "ETH", entityType: undefined, limit: 1 });
     expect(paramsOf(get, "/v3/events/calendar")?.entityIds).toEqual(["eth-id"]);
     expect(r.structuredContent?.about).toMatchObject({ id: "eth-id", name: "Ethereum" });
-  });
-});
 
-describe("search", () => {
-  it("posts the claim to /v3/verify and returns the verdict", async () => {
-    const verdict = {
-      verdict: "supported",
-      probabilities: { supported: 0.9, contradicted: 0.02, notEnoughEvidence: 0.08 },
-      decision: { type: "yesNo", yes: 0.88 },
-      evidence: { twitter: [{ link: "https://x.com/a/status/1", decisiveness: 0.9, basis: true }], telegram: [], web: [] },
-      asOf: 1794830400,
-      searchedFrom: 1794225600,
-      coverage: { complete: true, sources: { twitter: "complete", telegram: "complete", web: "complete" }, captions: "complete" },
-    };
-    const send = vi.fn(async () => verdict);
-    const get = vi.fn();
-    const r = await call(
-      get,
-      "search",
-      { statement: "Binance will list HYPE.", decision: { type: "yesNo", yes: "A date is announced." } },
-      undefined,
-      send,
-    );
-    expect(r.isError, JSON.stringify(r.content)).toBeFalsy();
-    expect(send).toHaveBeenCalledWith("POST", "/v3/verify", {
-      statement: "Binance will list HYPE.",
-      decision: { type: "yesNo", yes: "A date is announced." },
-    });
-    expect(r.structuredContent).toMatchObject({ verdict: "supported", decision: { yes: 0.88 } });
-    expect(get).not.toHaveBeenCalled();
-  });
-
-  it("refuses what the API would refuse, without a call", async () => {
-    const send = vi.fn(async () => ({}));
-    for (const args of [
-      { statement: "x".repeat(501) },
-      { statement: "a", context: "x".repeat(4001) },
-      { statement: "a", decision: { type: "choice", options: [{ label: "only", definition: "one" }] } },
-      { statement: "a", decision: { type: "score", levels: Array.from({ length: 11 }, (_, i) => `l${i}`) } },
-      { statement: "a", decision: { type: "maybe" } },
-      { statement: "a", decision: { type: "yesNo", yess: "typo" } },
-    ]) {
-      expect((await call(vi.fn(), "search", args, undefined, send)).isError, JSON.stringify(args)).toBe(true);
-    }
-    expect(send).not.toHaveBeenCalled();
+    const next = withEntities("entries");
+    await call(next, "calendar", { about: "ETH", cursor: r.structuredContent?.nextCursor });
+    expect(next).not.toHaveBeenCalledWith("/v3/entities", expect.anything());
+    expect(paramsOf(next, "/v3/events/calendar")).toMatchObject({ entityIds: ["eth-id"], cursor: "next" });
   });
 });
 
 describe("monitors", () => {
   const monitor = { id: MONITOR_ID, query: "q", webhookUrl: "https://example.com/hook", webhookSecret: "whsec_test", status: "active" };
 
-  it("lists described monitors and rules together", async () => {
+  it("lists the key's monitors from /v3/monitors", async () => {
     const get = vi.fn(async () => ({ data: [monitor], total: 1 }));
-    const listQueries = vi.fn(async () => ({ data: [{ id: "r1", status: "active" }] }));
-    const r = await call(get, "monitors", { method: "list" }, undefined, undefined, { auto: { listQueries } });
+    const r = await call(get, "monitors", { method: "list" });
     expect(r.isError, JSON.stringify(r.content)).toBeFalsy();
     expect(get).toHaveBeenCalledWith("/v3/monitors");
-    expect(listQueries).toHaveBeenCalledWith({ limit: 10 });
-    expect(r.structuredContent).toMatchObject({
-      method: "list",
-      data: { described: [{ id: MONITOR_ID }], rules: { data: [{ id: "r1" }] } },
-    });
-
-    const onlyRules = vi.fn();
-    const o = await call(onlyRules, "monitors", { method: "list", kind: "rule" }, undefined, undefined, { auto: { listQueries } });
-    expect(onlyRules).not.toHaveBeenCalled();
-    expect(o.structuredContent?.data).not.toHaveProperty("described");
+    expect(r.structuredContent).toMatchObject({ method: "list", data: [{ id: MONITOR_ID }], nextCursor: null });
   });
 
-  it("still lists rules when the key cannot read described monitors", async () => {
-    const get = vi.fn(async () => Promise.reject(new V3ApiError("Monitors needs a paid plan", 403)));
-    const listQueries = vi.fn(async () => ({ data: [{ id: "r1" }] }));
-    const r = await call(get, "monitors", { method: "list" }, undefined, undefined, { auto: { listQueries } });
-    expect(r.isError, JSON.stringify(r.content)).toBeFalsy();
-    expect(r.structuredContent).toMatchObject({
-      data: { described: { unavailable: expect.stringContaining("paid plan") }, rules: { data: [{ id: "r1" }] } },
-    });
-
-    const listFails = vi.fn(async () => Promise.reject(new V3ApiError("Invalid API key", 401)));
-    const both = await call(get, "monitors", { method: "list" }, undefined, undefined, { auto: { listQueries: listFails } });
-    expect(both.isError).toBe(true);
-  });
-
-  it("reads one monitor, and polls a running rule", async () => {
+  it("reads one monitor with its webhook secret", async () => {
     const one = vi.fn(async () => monitor);
-    const g = await call(one, "monitors", { method: "get", kind: "described", id: MONITOR_ID });
+    const g = await call(one, "monitors", { method: "get", id: MONITOR_ID });
     expect(one).toHaveBeenCalledWith(`/v3/monitors/${MONITOR_ID}`);
-    expect(g.structuredContent).toMatchObject({ data: { webhookSecret: "whsec_test" }, pollAfterSeconds: null });
-
-    const getQuery = vi.fn(async () => ({ id: "r1", status: "active" }));
-    const rule = await call(vi.fn(), "monitors", { method: "get", kind: "rule", id: "r1" }, undefined, undefined, { auto: { getQuery } });
-    expect(getQuery).toHaveBeenCalledWith("r1");
-    expect(rule.structuredContent).toMatchObject({ data: { status: "active" }, pollAfterSeconds: 30 });
+    expect(g.structuredContent).toMatchObject({ data: { webhookSecret: "whsec_test", status: "active" } });
   });
 
-  it("reads what a monitor found", async () => {
+  it("reads what a monitor found, 20 a page by default", async () => {
     const matches = vi.fn(async () => ({ data: [{ id: "msg_1", monitorId: MONITOR_ID, items: [] }], nextCursor: "older" }));
-    const m = await call(matches, "monitors", { method: "matches", kind: "described", id: MONITOR_ID, limit: 50, cursor: "c1" });
-    expect(matches).toHaveBeenCalledWith(`/v3/monitors/${MONITOR_ID}/events`, { limit: 50, cursor: "c1" });
+    const m = await call(matches, "monitors", { method: "matches", id: MONITOR_ID });
+    expect(matches).toHaveBeenCalledWith(`/v3/monitors/${MONITOR_ID}/events`, { limit: 20, cursor: undefined });
     expect(m.structuredContent).toMatchObject({ method: "matches", data: [{ id: "msg_1" }], nextCursor: "older" });
     expect(m.structuredContent?.notice).toMatch(/third-party/i);
 
-    const listExecutions = vi.fn(async () => ({ data: [{ id: "x1" }] }));
-    const runs = await call(vi.fn(), "monitors", { method: "matches", kind: "rule", id: "r1" }, undefined, undefined, { auto: { listExecutions } });
-    expect(listExecutions).toHaveBeenCalledWith({ queryId: "r1", limit: 10 });
-    expect(runs.structuredContent).toMatchObject({ data: { data: [{ id: "x1" }] } });
+    const page = vi.fn(async () => ({ data: [], nextCursor: null }));
+    await call(page, "monitors", { method: "matches", id: MONITOR_ID, limit: 100, cursor: "c1" });
+    expect(page).toHaveBeenCalledWith(`/v3/monitors/${MONITOR_ID}/events`, { limit: 100, cursor: "c1" });
   });
 
-  it("drafts a rule at fast speed", async () => {
-    const chat = vi.fn(async () => ({ sessionId: "s1", response: "draft", title: "BTC above 100k" }));
-    const r = await call(vi.fn(), "monitors", { method: "draft_rule", message: "BTC above 100k" }, undefined, undefined, { auto: { chat } });
-    expect(chat).toHaveBeenCalledWith({ message: "BTC above 100k", speed: "fast" });
-    expect(r.structuredContent).toMatchObject({ data: { sessionId: "s1", draft: "draft", title: "BTC above 100k" } });
-  });
-
-  it("refuses incomplete reads, without a call", async () => {
+  it("refuses incomplete reads and rule methods, without a call", async () => {
     const get = vi.fn();
-    const auto = { getQuery: vi.fn(), listExecutions: vi.fn(), chat: vi.fn(), validateQuery: vi.fn() };
     for (const args of [
-      { method: "get", id: MONITOR_ID },
-      { method: "matches", kind: "described" },
-      { method: "draft_rule" },
-      { method: "check_rule" },
-      { method: "check_rule", rule: { conditions: {}, actions: [{ type: "telegram_bot", params: { botToken: "1:a" } }], expiresIn: "1h" } },
-      { method: "matches", kind: "described", id: MONITOR_ID, limit: 51 },
+      { method: "get" },
+      { method: "matches" },
+      { method: "matches", id: MONITOR_ID, limit: 101 },
+      { method: "draft_rule", message: "BTC above 100k" },
+      { method: "check_rule", rule: {} },
     ]) {
-      expect((await call(get, "monitors", args, undefined, undefined, { auto })).isError, JSON.stringify(args)).toBe(true);
+      expect((await call(get, "monitors", args)).isError, JSON.stringify(args)).toBe(true);
     }
     expect(get).not.toHaveBeenCalled();
-    for (const fn of Object.values(auto)) expect(fn).not.toHaveBeenCalled();
   });
 });
 
 describe("monitors_write", () => {
-  it("creates, updates and deletes a described monitor, and returns the webhook secret on create", async () => {
+  it("creates, updates and deletes a monitor, and returns the webhook secret on create", async () => {
     const created = { id: MONITOR_ID, query: "q q", webhookUrl: "https://example.com/hook", webhookSecret: "whsec_test", status: "active" };
     const send = vi.fn(async () => created);
-    const c = await call(
-      vi.fn(),
-      "monitors_write",
-      { method: "create", kind: "described", query: "q q", webhookUrl: "https://example.com/hook" },
-      undefined,
-      send,
-    );
+    const c = await call(vi.fn(), "monitors_write", { method: "create", query: "q q", webhookUrl: "https://example.com/hook" }, undefined, send);
     expect(c.isError, JSON.stringify(c.content)).toBeFalsy();
     expect(send).toHaveBeenCalledWith("POST", "/v3/monitors", { query: "q q", webhookUrl: "https://example.com/hook" });
-    expect(c.structuredContent).toMatchObject({ method: "create", kind: "described", data: { webhookSecret: "whsec_test" } });
+    expect(c.structuredContent).toMatchObject({ method: "create", data: { webhookSecret: "whsec_test" } });
 
     const update = vi.fn(async () => created);
-    await call(vi.fn(), "monitors_write", { method: "update", kind: "described", id: MONITOR_ID, query: "new query" }, undefined, update);
+    await call(vi.fn(), "monitors_write", { method: "update", id: MONITOR_ID, query: "new query" }, undefined, update);
     expect(update).toHaveBeenCalledWith("PATCH", `/v3/monitors/${MONITOR_ID}`, { query: "new query" });
 
     const remove = vi.fn(async () => ({ id: MONITOR_ID, deleted: true }));
-    const d = await call(vi.fn(), "monitors_write", { method: "delete", kind: "described", id: MONITOR_ID }, undefined, remove);
+    const d = await call(vi.fn(), "monitors_write", { method: "delete", id: MONITOR_ID }, undefined, remove);
     expect(remove).toHaveBeenCalledWith("DELETE", `/v3/monitors/${MONITOR_ID}`);
     expect(d.structuredContent).toMatchObject({ data: { deleted: true } });
   });
 
-  it("says to read the monitors before retrying an unsure create or update", async () => {
+  it("says to wait and read the monitor before retrying an unsure create or update", async () => {
     for (const args of [
-      { method: "create", kind: "described", query: "q q", webhookUrl: "https://example.com/hook" },
-      { method: "update", kind: "described", id: MONITOR_ID, query: "new query" },
+      { method: "create", query: "q q", webhookUrl: "https://example.com/hook" },
+      { method: "update", id: MONITOR_ID, query: "new query" },
     ]) {
       for (const failure of [new V3ApiError("Service unavailable", 503), new Error("The Elfa API did not answer within 1000 ms, so the request may still have been applied.")]) {
         const send = vi.fn(async () => Promise.reject(failure));
         const r = await call(vi.fn(), "monitors_write", args, undefined, send);
         expect(r.isError).toBe(true);
-        expect(JSON.stringify(r.content)).toContain("read the monitors with the monitors tool before retrying");
+        expect(JSON.stringify(r.content)).toContain("wait a minute and read the monitor with monitors method=get before retrying");
       }
     }
 
     const rejected = vi.fn(async () => Promise.reject(new V3ApiError("Invalid body", 400)));
-    const r = await call(vi.fn(), "monitors_write", { method: "create", kind: "described", query: "q q", webhookUrl: "https://example.com/hook" }, undefined, rejected);
+    const r = await call(vi.fn(), "monitors_write", { method: "create", query: "q q", webhookUrl: "https://example.com/hook" }, undefined, rejected);
     expect(JSON.stringify(r.content)).toContain("Request rejected as invalid");
-    expect(JSON.stringify(r.content)).not.toContain("read the monitors");
+    expect(JSON.stringify(r.content)).not.toContain("read the monitor");
   });
 
-  it("creates, cancels and deletes a rule", async () => {
-    const rule = { conditions: { AND: [] }, actions: [{ stepId: "step_1", type: "notify" }], expiresIn: "24h" };
-    const auto = {
-      createQuery: vi.fn(async () => ({ id: "r1", status: "active" })),
-      cancelQuery: vi.fn(async () => ({ id: "r1", status: "cancelled" })),
-      deleteQuery: vi.fn(async () => ({ id: "r1", deleted: true })),
-    };
-    const send = vi.fn();
-    const c = await call(vi.fn(), "monitors_write", { method: "create", kind: "rule", rule, title: "BTC" }, undefined, send, { auto });
-    expect(c.isError, JSON.stringify(c.content)).toBeFalsy();
-    expect(auto.createQuery).toHaveBeenCalledWith({ query: rule, title: "BTC" });
-    expect(c.structuredContent).toMatchObject({ method: "create", kind: "rule", data: { id: "r1" } });
+  it("explains both 409s", async () => {
+    const conflict = vi.fn(async () => Promise.reject(new V3ApiError("Monitor has ended", 409, { code: "ERR_CONFLICT" })));
+    const c = await call(vi.fn(), "monitors_write", { method: "update", id: MONITOR_ID, query: "new query" }, undefined, conflict);
+    expect(JSON.stringify(c.content)).toMatch(/wait a minute and send it again.*create a new one/);
 
-    await call(vi.fn(), "monitors_write", { method: "cancel", kind: "rule", id: "r1" }, undefined, send, { auto });
-    expect(auto.cancelQuery).toHaveBeenCalledWith("r1");
-    await call(vi.fn(), "monitors_write", { method: "delete", kind: "rule", id: "r1" }, undefined, send, { auto });
-    expect(auto.deleteQuery).toHaveBeenCalledWith("r1");
-    expect(send).not.toHaveBeenCalled();
+    const limit = vi.fn(async () => Promise.reject(new V3ApiError("Limit reached", 409, { code: "ERR_PLAN_LIMIT_EXCEEDED" })));
+    const l = await call(vi.fn(), "monitors_write", { method: "create", query: "q q", webhookUrl: "https://example.com/hook" }, undefined, limit);
+    expect(JSON.stringify(l.content)).toContain("20 live monitors");
   });
 
   it("refuses what the API would refuse, without a call", async () => {
     const send = vi.fn(async () => ({}));
-    const auto = { createQuery: vi.fn(), cancelQuery: vi.fn(), deleteQuery: vi.fn() };
     for (const args of [
-      { method: "create", kind: "described", query: "q q" },
-      { method: "create", kind: "described", webhookUrl: "https://example.com/hook" },
-      { method: "create", kind: "described", query: "q q", webhookUrl: "http://example.com/hook" },
-      { method: "create", kind: "described", query: "qq", webhookUrl: "https://example.com/hook" },
-      { method: "update", kind: "described", query: "new query" },
-      { method: "update", kind: "described", id: MONITOR_ID },
-      { method: "delete", kind: "described" },
-      { method: "cancel", kind: "described", id: MONITOR_ID },
-      { method: "create", kind: "rule" },
-      { method: "update", kind: "rule", id: "r1" },
-      { method: "cancel", kind: "rule" },
-      { method: "create", kind: "rule", rule: { conditions: {}, actions: [{ type: "telegram_bot", params: { botToken: "1:a" } }], expiresIn: "1h" } },
-      { method: "create", query: "q q", webhookUrl: "https://example.com/hook" },
+      { method: "create", query: "q q" },
+      { method: "create", webhookUrl: "https://example.com/hook" },
+      { method: "create", query: "q q", webhookUrl: "http://example.com/hook" },
+      { method: "create", query: "qq", webhookUrl: "https://example.com/hook" },
+      { method: "update", query: "new query" },
+      { method: "update", id: MONITOR_ID },
+      { method: "delete" },
+      { method: "cancel", id: MONITOR_ID },
     ]) {
-      expect((await call(vi.fn(), "monitors_write", args, undefined, send, { auto })).isError, JSON.stringify(args)).toBe(true);
+      expect((await call(vi.fn(), "monitors_write", args, undefined, send)).isError, JSON.stringify(args)).toBe(true);
     }
     expect(send).not.toHaveBeenCalled();
-    for (const fn of Object.values(auto)) expect(fn).not.toHaveBeenCalled();
   });
 
   it("stays unlocked on a key without the Monitors scope, and the API decides", async () => {
     const get = vi.fn(async () => ({ data: [], total: 0 }));
-    const r = await call(get, "monitors", { method: "list", kind: "described" }, ["key-status"]);
+    const r = await call(get, "monitors", { method: "list" }, ["key-status"]);
     expect(r.isError, JSON.stringify(r.content)).toBeFalsy();
     expect(get).toHaveBeenCalledTimes(1);
 
     const send = vi.fn(async () => ({ id: "m1", deleted: true }));
-    const w = await call(vi.fn(), "monitors_write", { method: "delete", kind: "described", id: MONITOR_ID }, ["key-status"], send);
+    const w = await call(vi.fn(), "monitors_write", { method: "delete", id: MONITOR_ID }, ["key-status"], send);
     expect(w.isError, JSON.stringify(w.content)).toBeFalsy();
     expect(send).toHaveBeenCalledTimes(1);
   });
@@ -693,7 +628,6 @@ describe("plan gates", () => {
       ["events", { about: "ETH" }],
       ["calendar", {}],
       ["mindshare", {}],
-      ["search", { statement: "a" }],
     ] as const) {
       const r = await call(get, name, args, ["key-status"], send);
       expect(r.isError, name).toBe(true);
@@ -705,15 +639,7 @@ describe("plan gates", () => {
 
   it("unlocks a data tool for an exact scope or a family grant the API accepts", async () => {
     const get = vi.fn(list("items"));
-    const send = vi.fn(async () => ({
-      verdict: "notEnoughEvidence",
-      probabilities: { supported: 0, contradicted: 0, notEnoughEvidence: 1 },
-      decision: null,
-      evidence: { twitter: [], telegram: [], web: [] },
-      asOf: 1,
-      searchedFrom: 1,
-      coverage: { complete: true },
-    }));
+    const send = vi.fn(async () => ({}));
     for (const [name, args, scopes] of [
       ["events", { from: 1 }, ["events/*"]],
       ["events", { level: "storylines", from: 1 }, ["events/storylines"]],
@@ -721,7 +647,6 @@ describe("plan gates", () => {
       ["calendar", {}, ["events/*"]],
       ["mindshare", {}, ["market/equity/mindshare"]],
       ["mindshare", { view: "trending_contracts" }, ["market/crypto/trending-contracts"]],
-      ["search", { statement: "a" }, ["verify"]],
     ] as const) {
       const r = await call(get, name, args, ["key-status", ...scopes], send);
       expect(r.isError, `${name} ${scopes.join(",")} ${JSON.stringify(r.content)}`).toBeFalsy();

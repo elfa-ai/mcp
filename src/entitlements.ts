@@ -20,7 +20,6 @@ export interface ToolGate {
 }
 
 export const TOOL_GATES: Readonly<Record<string, ToolGate>> = {
-  search: { scopes: ["verify"] },
   events: {
     scopes: ["events", "events/*", "events/storylines", "events/arcs"],
   },

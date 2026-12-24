@@ -39,14 +39,13 @@ describe("plan-gated tools", () => {
     const client = await connect(d, ["key-status"]);
 
     const { tools } = await client.listTools();
-    for (const name of ["search", "events", "mindshare", "calendar"]) {
+    for (const name of ["events", "mindshare", "calendar"]) {
       const tool = tools.find((t) => t.name === name);
       expect(tool?.description, name).toMatch(/^Requires a higher-tier plan than this API key has/);
       expect(tool?.description, name).toContain(UPGRADE_URL);
     }
 
     const calls = [
-      { name: "search", arguments: { statement: "A claim." } },
       { name: "events", arguments: { about: "ETH" } },
       { name: "mindshare", arguments: {} },
       { name: "calendar", arguments: {} },
@@ -68,9 +67,8 @@ describe("plan-gated tools", () => {
   });
 
   it("leaves a data tool alone for a key with its scope", async () => {
-    const client = await connect(deps(), ["key-status", "verify", "events/*"]);
+    const client = await connect(deps(), ["key-status", "events/*"]);
     const { tools } = await client.listTools();
-    expect(tools.find((t) => t.name === "search")?.description).not.toMatch(/higher-tier plan/);
     expect(tools.find((t) => t.name === "events")?.description).not.toMatch(/higher-tier plan/);
     expect(tools.find((t) => t.name === "mindshare")?.description).toMatch(/higher-tier plan/);
   });
@@ -89,8 +87,8 @@ describe("fetchEntitlements", () => {
   });
 
   it("returns the key's tier when key-status names one", async () => {
-    const d = deps({ getApiKeyStatus: async () => ({ data: { scopes: ["verify"], tier: "enterprise" } }) } as never);
-    await expect(fetchEntitlements(d)).resolves.toEqual({ scopes: ["verify"], tier: "enterprise" });
+    const d = deps({ getApiKeyStatus: async () => ({ data: { scopes: ["events/*"], tier: "enterprise" } }) } as never);
+    await expect(fetchEntitlements(d)).resolves.toEqual({ scopes: ["events/*"], tier: "enterprise" });
   });
 
   it("fails open on an error or a response without scopes", async () => {

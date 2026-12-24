@@ -107,6 +107,12 @@ describe("util", () => {
     expect(unwrapCursor(wrapped ?? undefined)).toEqual({ cursor: "api-cursor", from: 1234 });
   });
 
+  it("carries what about resolved to, with or without a from", () => {
+    const about = { q: "ETH", r: { id: "eth-id", name: "Ethereum", symbol: "ETH", entityType: "token" } };
+    expect(unwrapCursor(wrapCursor("api-cursor", undefined, about) ?? undefined)).toEqual({ cursor: "api-cursor", about });
+    expect(unwrapCursor(wrapCursor("api-cursor", 1234, about) ?? undefined)).toEqual({ cursor: "api-cursor", from: 1234, about });
+  });
+
   it("leaves a cursor alone when the caller chose the range, or there is none", () => {
     expect(wrapCursor("api-cursor", undefined)).toBe("api-cursor");
     expect(wrapCursor(null, 1234)).toBeNull();

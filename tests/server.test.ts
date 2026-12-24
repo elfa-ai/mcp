@@ -89,8 +89,8 @@ describe("server", () => {
       return schema.properties?.method?.enum;
     };
 
-    expect(methods("monitors")).toEqual(["list", "get", "matches", "draft_rule", "check_rule"]);
-    expect(methods("monitors_write")).toEqual(["create", "update", "delete", "cancel"]);
+    expect(methods("monitors")).toEqual(["list", "get", "matches"]);
+    expect(methods("monitors_write")).toEqual(["create", "update", "delete"]);
 
     await server.close();
   });
@@ -126,41 +126,6 @@ describe("server", () => {
           `${tool.name}.${property}`,
         ).toBe(false);
       }
-    }
-
-    await server.close();
-  });
-
-  it("refuses rules that carry a credential before calling the API", async () => {
-    const { client, server } = await connect();
-    const telegram = {
-      conditions: { AND: [] },
-      actions: [
-        { stepId: "step_1", type: "telegram_bot", params: { botToken: "123:abc", chatId: "1" } },
-      ],
-      expiresIn: "24h",
-    };
-    const signedWebhook = {
-      conditions: { AND: [] },
-      actions: [
-        {
-          stepId: "step_1",
-          type: "llm",
-          params: { callback: { webhook: { url: "https://example.com", signingSecret: "s" } } },
-        },
-      ],
-      expiresIn: "24h",
-    };
-
-    const calls = [
-      { name: "monitors_write", arguments: { method: "create", kind: "rule", rule: telegram } },
-      { name: "monitors", arguments: { method: "check_rule", rule: signedWebhook } },
-    ];
-
-    for (const call of calls) {
-      const result = await client.callTool(call);
-      expect(result.isError, call.name).toBe(true);
-      expect(JSON.stringify(result.content), call.name).toContain("carries a credential");
     }
 
     await server.close();

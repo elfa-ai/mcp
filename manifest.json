@@ -11,21 +11,6 @@
   },
   "tools": [
     {
-      "name": "search",
-      "title": "Search",
-      "summary": "Search recent X posts, public Telegram channels and web pages to check whether something is true. Returns a verdict, its probabilities and links to the evidence.",
-      "credits": "1 per call, whatever the verdict",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "operations": [
-        "verify-v3"
-      ]
-    },
-    {
       "name": "events",
       "title": "Events",
       "summary": "The feed of what is happening in crypto and equity markets: events, storylines and arcs. Filter by asset with about (\"ETH\") or by topic with q. Reads the last 24 hours, or history back as far as the plan allows.",
@@ -46,8 +31,8 @@
     {
       "name": "monitors",
       "title": "Read monitors",
-      "summary": "List the user's monitors, both described monitors and rule alerts, read one and what it has found, and draft and price a new rule. Changes nothing.",
-      "credits": "Free, except 1 for listing rules or reading a rule's matches, and 1 plus AI usage for draft_rule",
+      "summary": "Read the user's monitors and the matches each one found, kept for 30 days.",
+      "credits": "Free",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -57,19 +42,14 @@
       "operations": [
         "monitor-list-v3",
         "monitor-get-v3",
-        "monitor-events-v3",
-        "auto-chat-v2",
-        "auto-validate-query-v2",
-        "auto-list-queries-v2",
-        "auto-poll-query-v2",
-        "auto-list-executions-v2"
+        "monitor-events-v3"
       ]
     },
     {
       "name": "monitors_write",
       "title": "Write monitors",
-      "summary": "Start, change or stop a monitor: a described monitor that matches a plain-words query and posts to a webhook, or a rule alert on exact conditions.",
-      "credits": "Described: 2 per started hour while live. Rule: 5 plus AI usage to create. Changing and stopping are free",
+      "summary": "Start, change or stop a monitor: a plain-words query matched against each new Elfa event and an hourly web search, with each match POSTed to an https webhook.",
+      "credits": "2 per started hour while live (48 a day). Changing and deleting are free",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -79,10 +59,7 @@
       "operations": [
         "monitor-create-v3",
         "monitor-update-v3",
-        "monitor-delete-v3",
-        "auto-create-query-v2",
-        "auto-cancel-query-v2",
-        "auto-delete-query-v2"
+        "monitor-delete-v3"
       ]
     },
     {
@@ -158,12 +135,12 @@
     {
       "operationId": "auto-stream-queries-v2",
       "reason": "sse",
-      "note": "Long lived streams have no tool equivalent. Poll with monitors method=get."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "auto-stream-query-v2",
       "reason": "sse",
-      "note": "Long lived streams have no tool equivalent. Poll with monitors method=get."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "getAccountSmartStats-v2",
@@ -176,6 +153,51 @@
       "note": "Explain is outside the core menu. Call it through the API or an SDK."
     },
     {
+      "operationId": "verify-v3",
+      "reason": "pruned",
+      "note": "Not available in the MCP."
+    },
+    {
+      "operationId": "auto-chat-v2",
+      "reason": "pruned",
+      "note": "Rule alerts are not available in the MCP."
+    },
+    {
+      "operationId": "auto-validate-query-v2",
+      "reason": "pruned",
+      "note": "Rule alerts are not available in the MCP."
+    },
+    {
+      "operationId": "auto-list-queries-v2",
+      "reason": "pruned",
+      "note": "Rule alerts are not available in the MCP."
+    },
+    {
+      "operationId": "auto-poll-query-v2",
+      "reason": "pruned",
+      "note": "Rule alerts are not available in the MCP."
+    },
+    {
+      "operationId": "auto-list-executions-v2",
+      "reason": "pruned",
+      "note": "Rule alerts are not available in the MCP."
+    },
+    {
+      "operationId": "auto-create-query-v2",
+      "reason": "pruned",
+      "note": "Rule alerts are not available in the MCP."
+    },
+    {
+      "operationId": "auto-cancel-query-v2",
+      "reason": "pruned",
+      "note": "Rule alerts are not available in the MCP."
+    },
+    {
+      "operationId": "auto-delete-query-v2",
+      "reason": "pruned",
+      "note": "Rule alerts are not available in the MCP."
+    },
+    {
       "operationId": "prediction-markets-list-v3",
       "reason": "pruned",
       "note": "Outside the core menu. Call it through the API or an SDK."
@@ -183,12 +205,12 @@
     {
       "operationId": "call-book-crypto-v3",
       "reason": "pruned",
-      "note": "Outside the core menu. Call it through the API or an SDK."
+      "note": "Not available in the MCP."
     },
     {
       "operationId": "call-book-equity-v3",
       "reason": "pruned",
-      "note": "Outside the core menu. Call it through the API or an SDK."
+      "note": "Not available in the MCP."
     },
     {
       "operationId": "top-accounts-v3",
@@ -198,67 +220,67 @@
     {
       "operationId": "calls-list-v3",
       "reason": "pruned",
-      "note": "Trading calls are outside the core menu. Call them through the API or an SDK."
+      "note": "Not available in the MCP."
     },
     {
       "operationId": "call-episodes-list-v3",
       "reason": "pruned",
-      "note": "Trading calls are outside the core menu. Call them through the API or an SDK."
+      "note": "Not available in the MCP."
     },
     {
       "operationId": "positioning-v3",
       "reason": "pruned",
-      "note": "Trading calls are outside the core menu. Call them through the API or an SDK."
+      "note": "Not available in the MCP."
     },
     {
       "operationId": "auto-list-query-drafts-v2",
       "reason": "pruned",
-      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "auto-get-query-draft-v2",
       "reason": "pruned",
-      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "auto-upsert-query-draft-v2",
       "reason": "pruned",
-      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "auto-delete-query-draft-v2",
       "reason": "pruned",
-      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "auto-convert-query-draft-v2",
       "reason": "pruned",
-      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "auto-validate-query-draft-v2",
       "reason": "pruned",
-      "note": "Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "auto-validate-symbol-v2",
       "reason": "pruned",
-      "note": "monitors method=check_rule reports a symbol without market data."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "auto-get-execution-v2",
       "reason": "pruned",
-      "note": "monitors method=matches lists a rule's runs."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "auto-list-sessions-v2",
       "reason": "pruned",
-      "note": "monitors method=matches lists a rule's runs."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "auto-get-session-v2",
       "reason": "pruned",
-      "note": "monitors method=matches lists a rule's runs."
+      "note": "Rule alerts are not available in the MCP."
     },
     {
       "operationId": "getTopMentions-v2",

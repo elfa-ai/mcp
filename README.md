@@ -1,10 +1,10 @@
 # Elfa MCP
 
-Model Context Protocol server for [Elfa](https://docs.elfa.ai). Get events, answers, verdicts and alerts from social and web data.
+Model Context Protocol server for [Elfa](https://docs.elfa.ai). Get events, answers and alerts from social and web data.
 
 Elfa indexes social media and web pages, and turns them into high-intent events and entities. Your agent can query them, ask about them, or get an alert when they happen.
 
-Seven tools: `search` checks whether something is true, `events` is the feed of what happened, `monitors` and `monitors_write` watch for something and report each match, and `mindshare`, `calendar` and `api_status` cover attention, scheduled dates and your plan. They are built on [Data](https://docs.elfa.ai/enrich/overview), [Verify](https://docs.elfa.ai/verify/overview), [Monitors](https://docs.elfa.ai/monitors/overview) and [Auto](https://docs.elfa.ai/auto/overview). Works with any MCP client, either signed in to the hosted server or running locally with an API key.
+Six tools: `events` is the feed of what happened, `monitors` and `monitors_write` watch for something said in plain words and report each match, and `mindshare`, `calendar` and `api_status` cover attention, scheduled dates and your plan. They are built on [Data](https://docs.elfa.ai/enrich/overview) and [Monitors](https://docs.elfa.ai/monitors/overview). Works with any MCP client, either signed in to the hosted server or running locally with an API key.
 
 ## Install
 
@@ -63,20 +63,19 @@ Ask *"Use Elfa's api_status tool and tell me my plan, my remaining requests and 
 
 Upstream requests identify themselves as `User-Agent: elfa-mcp/<version> (<transport>; client=<app>)`. On stdio, `<app>` is the MCP client's name and version from the handshake; over HTTP, it is the connecting client's own `User-Agent` header. Set `User-Agent` in `ELFA_EXTRA_HEADERS` to send your own instead.
 
-Retries are off on purpose. Most calls cost credits per attempt, and `monitors` `method=draft_rule` is AI-backed, so a silent retry would bill you again for a call you never saw. `ELFA_RETRIES` applies to the whole server, and each retry is charged. `search` and `monitors_write` are never retried, whatever `ELFA_RETRIES` says.
+Retries are off on purpose. Most calls cost credits per attempt, so a silent retry would bill you again for a call you never saw. `ELFA_RETRIES` applies to the whole server, and each retry is charged. `monitors_write` is never retried, whatever `ELFA_RETRIES` says.
 
 ## Tools
 
 <!-- tools:start -->
 
-7 tools, plus 1 listed only for some plans. Every documented `/v2` and `/v3` operation maps to a tool or is listed below.
+6 tools, plus 1 listed only for some plans. Every documented `/v2` and `/v3` operation maps to a tool or is listed below.
 
 | Tool | Mode | Cost | What it does |
 | --- | --- | --- | --- |
-| `search` | read | 1 per call, whatever the verdict | Search recent X posts, public Telegram channels and web pages to check whether something is true. Returns a verdict, its probabilities and links to the evidence. |
 | `events` | read | 1, plus 1 per event or 2 per storyline or arc. Resolving about adds 1 | The feed of what is happening in crypto and equity markets: events, storylines and arcs. Filter by asset with about ("ETH") or by topic with q. Reads the last 24 hours, or history back as far as the plan allows. |
-| `monitors` | read | Free, except 1 for listing rules or reading a rule's matches, and 1 plus AI usage for draft_rule | List the user's monitors, both described monitors and rule alerts, read one and what it has found, and draft and price a new rule. Changes nothing. |
-| `monitors_write` | write | Described: 2 per started hour while live. Rule: 5 plus AI usage to create. Changing and stopping are free | Start, change or stop a monitor: a described monitor that matches a plain-words query and posts to a webhook, or a rule alert on exact conditions. |
+| `monitors` | read | Free | Read the user's monitors and the matches each one found, kept for 30 days. |
+| `monitors_write` | write | 2 per started hour while live (48 a day). Changing and deleting are free | Start, change or stop a monitor: a plain-words query matched against each new Elfa event and an hourly web search, with each match POSTed to an https webhook. |
 | `mindshare` | read | 5 (trending contracts plus 5 over a 24 hour range), doubled for limit over 50 | What the market is paying attention to: assets ranked by share of attention, or contract addresses ranked by how many posts pasted them. |
 | `calendar` | read | 1, plus 1 per entry. Resolving about adds 1 | What is scheduled across crypto, equities and macro: launches, unlocks, votes, listings, earnings, data releases and rate decisions, soonest first. |
 | `api_status` | read | Free | Check the plan, credit usage and remaining requests, and historyFrom, how far back events read. Also confirms the API is reachable. |
@@ -85,27 +84,36 @@ Retries are off on purpose. Most calls cost credits per attempt, and `monitors` 
 Not exposed as tools:
 
 - `chat-stream-v2` — A tool call returns one result, so streaming adds nothing.
-- `auto-stream-queries-v2` — Long lived streams have no tool equivalent. Poll with monitors method=get.
-- `auto-stream-query-v2` — Long lived streams have no tool equivalent. Poll with monitors method=get.
+- `auto-stream-queries-v2` — Rule alerts are not available in the MCP.
+- `auto-stream-query-v2` — Rule alerts are not available in the MCP.
 - `getAccountSmartStats-v2` — Deprecated and not maintained, so no tool wraps it.
 - `chat-v2` — Explain is outside the core menu. Call it through the API or an SDK.
+- `verify-v3` — Not available in the MCP.
+- `auto-chat-v2` — Rule alerts are not available in the MCP.
+- `auto-validate-query-v2` — Rule alerts are not available in the MCP.
+- `auto-list-queries-v2` — Rule alerts are not available in the MCP.
+- `auto-poll-query-v2` — Rule alerts are not available in the MCP.
+- `auto-list-executions-v2` — Rule alerts are not available in the MCP.
+- `auto-create-query-v2` — Rule alerts are not available in the MCP.
+- `auto-cancel-query-v2` — Rule alerts are not available in the MCP.
+- `auto-delete-query-v2` — Rule alerts are not available in the MCP.
 - `prediction-markets-list-v3` — Outside the core menu. Call it through the API or an SDK.
-- `call-book-crypto-v3` — Outside the core menu. Call it through the API or an SDK.
-- `call-book-equity-v3` — Outside the core menu. Call it through the API or an SDK.
+- `call-book-crypto-v3` — Not available in the MCP.
+- `call-book-equity-v3` — Not available in the MCP.
 - `top-accounts-v3` — Outside the core menu. Call it through the API or an SDK.
-- `calls-list-v3` — Trading calls are outside the core menu. Call them through the API or an SDK.
-- `call-episodes-list-v3` — Trading calls are outside the core menu. Call them through the API or an SDK.
-- `positioning-v3` — Trading calls are outside the core menu. Call them through the API or an SDK.
-- `auto-list-query-drafts-v2` — Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it.
-- `auto-get-query-draft-v2` — Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it.
-- `auto-upsert-query-draft-v2` — Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it.
-- `auto-delete-query-draft-v2` — Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it.
-- `auto-convert-query-draft-v2` — Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it.
-- `auto-validate-query-draft-v2` — Saved drafts are outside the core menu. monitors method=draft_rule drafts a rule without saving it.
-- `auto-validate-symbol-v2` — monitors method=check_rule reports a symbol without market data.
-- `auto-get-execution-v2` — monitors method=matches lists a rule's runs.
-- `auto-list-sessions-v2` — monitors method=matches lists a rule's runs.
-- `auto-get-session-v2` — monitors method=matches lists a rule's runs.
+- `calls-list-v3` — Not available in the MCP.
+- `call-episodes-list-v3` — Not available in the MCP.
+- `positioning-v3` — Not available in the MCP.
+- `auto-list-query-drafts-v2` — Rule alerts are not available in the MCP.
+- `auto-get-query-draft-v2` — Rule alerts are not available in the MCP.
+- `auto-upsert-query-draft-v2` — Rule alerts are not available in the MCP.
+- `auto-delete-query-draft-v2` — Rule alerts are not available in the MCP.
+- `auto-convert-query-draft-v2` — Rule alerts are not available in the MCP.
+- `auto-validate-query-draft-v2` — Rule alerts are not available in the MCP.
+- `auto-validate-symbol-v2` — Rule alerts are not available in the MCP.
+- `auto-get-execution-v2` — Rule alerts are not available in the MCP.
+- `auto-list-sessions-v2` — Rule alerts are not available in the MCP.
+- `auto-get-session-v2` — Rule alerts are not available in the MCP.
 - `getTopMentions-v2` — Social data (v2) is legacy. events covers what happened.
 - `getKeywordMentions-v2` — Social data (v2) is legacy. events covers what happened.
 - `getTokenNews-v2` — Social data (v2) is legacy. events covers what happened.
@@ -117,27 +125,28 @@ Not exposed as tools:
 
 <!-- tools:end -->
 
-Some tools depend on the plan: `search`, `events`, `mindshare` and `calendar` on a key whose scopes leave them out. At startup (stdio) or per request (HTTP, cached for a minute per key), the server reads the key's scopes from `/v2/key-status`. A tool the plan doesn't include stays listed, but its description says it needs a higher-tier plan, and calling it returns the upgrade link without calling the API or spending credits. If the scopes can't be read within 3 seconds, every tool is listed as usual and the API decides.
+Some tools depend on the plan: `events`, `mindshare` and `calendar` on a key whose scopes leave them out. At startup (stdio) or per request (HTTP, cached for a minute per key), the server reads the key's scopes from `/v2/key-status`. A tool the plan doesn't include stays listed, but its description says it needs a higher-tier plan, and calling it returns the upgrade link without calling the API or spending credits. If the scopes can't be read within 3 seconds, every tool is listed as usual and the API decides.
 
-`monitors` and `monitors_write` are never locked by the server. On a key without Monitors, the API refuses a described monitor with `403`, and rule alerts still work. `enterprise_docs` is listed only when the key is on the enterprise plan.
+`monitors` and `monitors_write` are never locked by the server. On a key without Monitors, the API refuses them with `403`. `enterprise_docs` is listed only when the key is on the enterprise plan.
 
 Streaming endpoints stay available through the [SDKs](https://docs.elfa.ai/integrations/overview#sdks) for applications that can consume SSE.
 
-### Events, search and monitors
+### Events
 
 - Pass an asset as `about`, as you hold it: `"ETH"`, `"$SOL"`, `"Solana"` or a contract address. The server resolves it to an id, which costs 1 credit, and returns what it matched as `about` so the agent can check it.
-- With no time range, `events` reads the last 24 hours. For history, `since` takes `1h`, `24h`, `7d` or `30d`; `from` and `to` take an exact range in unix seconds. A page cursor keeps the range it was issued for.
+- With no time range, `events` and `storylines` read the last 24 hours, and a `q` search reads every date the plan allows. `since` takes `1h`, `24h`, `7d` or `30d`; `from` and `to` take an exact range in unix seconds. `level=arcs` takes no time range: it lists the movements still active. A page cursor keeps the range, and what `about` resolved to, so later pages don't pay for the lookup again.
 - How far back a key reads depends on its plan. `api_status` returns it as `historyFrom`.
-- [`search`](https://docs.elfa.ai/verify/overview) checks one claim against X posts and public Telegram channels from the last 7 days, and web pages, and returns `supported`, `contradicted` or `notEnoughEvidence` with links to the evidence. It costs 1 credit whatever the verdict; errors cost nothing.
 
 ### Monitors
 
-A monitor runs unattended and keeps spending credits until it is stopped, so the server instructions tell the agent to show the user what it watches, where matches go and the cost, and get a yes, before creating one. There are two kinds:
+A monitor matches a query in plain words, by meaning, against each new Elfa event and an hourly web search, and POSTs each match to your https webhook, signed with [Standard Webhooks](https://www.standardwebhooks.com/). Only items that appear after you create it match: the first web search, about an hour after create, only records a baseline. Matches are kept for 30 days. See [Monitors](https://docs.elfa.ai/monitors/overview).
 
-- **Described** ([Monitors](https://docs.elfa.ai/monitors/overview)): a query in plain words, matched by meaning against each new Elfa event and an hourly web search. Each match is POSTed to your https webhook, signed with [Standard Webhooks](https://www.standardwebhooks.com/), and kept for 30 days. 2 credits for each started hour it is live. A key holds 20. Creating one returns `webhookSecret`, which verifies the signatures.
-- **Rule** ([Auto](https://docs.elfa.ai/auto/overview)): exact conditions on prices, indicators, posts, filings and more, for up to 30 days. `monitors` `method=draft_rule` turns plain words into conditions, `method=check_rule` checks them and returns the cost, and `monitors_write` `kind=rule` activates them for 5 credits plus any AI checks.
+- A monitor costs 2 credits for each started hour it is live: 48 a day, 1,440 for 30 days. Reading, changing and deleting are free. It runs until deleted, so the server instructions tell the agent to show the user the query, the webhook and the cost, and get a yes, before creating one.
+- A key holds 20 live monitors. Creating one returns `webhookSecret`, which verifies the signatures.
+- `status` is `active` or `ended`. Elfa ends a monitor when the key can't pay for an hour, and sends no webhook when it does. An ended monitor can't be changed: create a new one. Deleting it clears it from the list.
+- A monitor takes one change at a time. A `409` means a change is still being applied, so wait a minute and resend, or that the monitor has ended. If a change returns `503`, wait a minute and read the monitor before retrying.
 
-There is no push channel over MCP. Read matches with `monitors` `method=matches`, and poll a running rule with `method=get`, waiting for the returned `pollAfterSeconds` between calls.
+There is no push channel over MCP. Read matches with `monitors` `method=matches`, 20 a page by default and 100 at most. A cursor works only with the monitor that returned it.
 
 ### Where this differs from the raw API
 

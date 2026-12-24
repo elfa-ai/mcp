@@ -4,16 +4,15 @@
 
 ### Changed
 
-- **Seven tools instead of 21**: `search`, `events`, `monitors`, `monitors_write`, `mindshare`, `calendar` and `api_status`, plus `enterprise_docs`, now listed only for an enterprise key. The tool list is about 5k tokens, down from about 13k, and the server instructions are a third as long.
-- **`verify` is now `search`**. Same endpoint, credits and output.
+- **Six tools instead of 21**: `events`, `monitors`, `monitors_write`, `mindshare`, `calendar` and `api_status`, plus `enterprise_docs`, now listed only for an enterprise key. The tool list is a fraction of its old size, and the server instructions are a third as long.
 - **`market` is now `mindshare`**, with `view=mindshare` or `view=trending_contracts`. `call_book` is gone.
-- **`events` takes `about`** ("ETH", "$SOL") instead of `entityIds`, resolved for you, so no id lookup is needed. With no time range it reads the last 24 hours; `since` takes `1h`, `24h`, `7d` or `30d`, and `from`/`to` an exact range for history. A page cursor keeps the range it was issued for. `sort=relevant` with an explicit `from` is refused before any credits are spent. The filters `eventClass`, `eventCategory`, `novelty`, `alertAction`, `hasStoryline`, `notable`, `arcId`, `relation`, `status` and `order` are gone.
-- **`calendar` takes `about`** instead of `entityIds`. `status`, `confidence` and `order` are gone.
-- **Auto rules live in `monitors`**: `kind=described` for a Monitor, `kind=rule` for an Auto rule. `monitors` lists both kinds, reads matches, and drafts and checks a rule (`method=draft_rule`, `method=check_rule`). If one kind cannot be read, `list` still returns the other. `monitors_write` creates and deletes either kind, updates a described monitor and cancels a rule.
+- **`events` takes `about`** ("ETH", "$SOL") instead of `entityIds`, resolved for you, so no id lookup is needed. With no time range, events and storylines read the last 24 hours, and a `q` search reads every date the plan allows; `since` takes `1h`, `24h`, `7d` or `30d`, and `from`/`to` an exact range. `level=arcs` takes no time range, and one is refused before any credits are spent. A page cursor keeps the range, and what `about` resolved to, so later pages don't pay for the lookup again. `sort=relevant` with an explicit `from` is refused before any credits are spent. The filters `eventClass`, `eventCategory`, `novelty`, `alertAction`, `hasStoryline`, `notable`, `arcId`, `relation`, `status` and `order` are gone.
+- **`calendar` takes `about`** instead of `entityIds`, resolved once across pages. `confidence` and `order` are gone; `status` stays, so postponed and cancelled entries can be dropped.
+- **`monitors` and `monitors_write` cover Monitors on `/v3/monitors`**: list, get and matches; create, update and delete. Matches come 20 a page by default and 100 at most. The tool text states the cost (2 credits per started hour while live, everything else free), that only new items match, what `status: ended` means, and what to do on a `409` or a `503`.
 
 ### Removed
 
-- `entities`, `prediction_markets`, `calls`, `top_accounts`, `mentions`, `trending`, `narratives`, `market_chat` and the six `auto_*` tools. `manifest.json` lists their operations as unexposed.
+- `verify`, `entities`, `prediction_markets`, `calls`, `top_accounts`, `mentions`, `trending`, `narratives`, `market_chat` and the six `auto_*` tools. Rule alerts are no longer in the MCP. `manifest.json` lists the operations as unexposed.
 
 ## 5.2.0
 
