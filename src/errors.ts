@@ -1,22 +1,16 @@
+const PORTAL = "https://dev.elfa.ai";
 const DOCS = "https://docs.elfa.ai";
 
 interface StatusCarrier {
   statusCode?: number;
   status?: number;
   message?: string;
-  details?: { code?: unknown } | null;
 }
 
 function statusOf(error: unknown): number | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   const candidate = error as StatusCarrier;
   return candidate.statusCode ?? candidate.status;
-}
-
-function codeOf(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const code = (error as StatusCarrier).details?.code;
-  return typeof code === "string" ? code : undefined;
 }
 
 function messageOf(error: unknown): string {
@@ -26,7 +20,7 @@ function messageOf(error: unknown): string {
 }
 
 export function missingCredential(): string {
-  return `No Elfa API key configured. Set ELFA_API_KEY in the MCP server environment, or send it as an x-elfa-api-key header when using the HTTP transport. Get a key at ${DOCS}.`;
+  return `No Elfa API key configured. Set ELFA_API_KEY in the MCP server environment, or send x-elfa-api-key or Authorization: Bearer when using the HTTP transport. Get a key at ${PORTAL}.`;
 }
 
 export function describeError(error: unknown): string {
@@ -37,24 +31,17 @@ export function describeError(error: unknown): string {
     case 400:
       return `Request rejected as invalid: ${detail}. Check the argument values and retry.`;
     case 401:
-      return `Authentication failed: ${detail}. Verify ELFA_API_KEY.`;
+      return `Authentication or permission failed: ${detail}. Verify ELFA_API_KEY or bearer token, confirm any requested date range is within your plan's history window, and ensure the credential has the webhooks:write scope for webhook mutations.`;
     case 402:
-      return `Out of credits: ${detail}. This key has no credits left for the request, so retrying will not help until it has more.`;
+      return `Out of credits: ${detail}. This organization has too few credits for the request, so retrying will not help until it has more. Check account_usage for current balances.`;
     case 403:
-      return `Not permitted on this key: ${detail}. The feature may need to be enabled for the key. See ${DOCS}.`;
+      return `Request forbidden: ${detail}. See ${DOCS}.`;
     case 404:
-      return `Not found: ${detail}. Confirm the id or username exists before retrying.`;
+      return `Not found: ${detail}. Confirm the id exists and is visible to this API key before retrying.`;
     case 409:
-      return `Conflicting state: ${detail}. Re-read the current state and retry with values that match it.`;
-    case 422:
-      return `Validation failed: ${detail}. Fix the reported fields and retry.`;
-    case 410:
-      return `No longer available: ${detail}. The resource has finished its lifecycle, re-read the current state instead of retrying.`;
+      return `Limit or conflict reached: ${detail}. Inspect the current state before retrying.`;
     case 429:
-      if (codeOf(error) === "ERR_RATE_LIMITED") {
-        return `Out of credits: ${detail}. This key's plan credits, maximum overage or spend cap are used up, so retrying will not help until it has more.`;
-      }
-      return `Rate limited: ${detail}. Wait for any reset time named above, then retry with fewer, wider requests.`;
+      return `Rate limited: ${detail}. Wait for the retry delay before sending more requests.`;
     default:
       break;
   }

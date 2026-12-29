@@ -1,6 +1,6 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { createHttpApp } from "../src/http.js";
 
@@ -18,6 +18,7 @@ const INITIALIZE = {
 let server: http.Server | undefined;
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await new Promise<void>((resolve) => {
     if (!server) return resolve();
     server.close(() => resolve());
@@ -43,7 +44,7 @@ async function listen(env: NodeJS.ProcessEnv): Promise<number> {
     ELFA_MCP_PORT: String(port),
     ...env,
   });
-  const app = createHttpApp(config, { entitlements: async () => undefined, log: () => {} });
+  const app = createHttpApp(config, { log: () => {} });
   server = http.createServer(app);
   await new Promise<void>((resolve) => server!.listen(port, "127.0.0.1", resolve));
   return port;
@@ -126,5 +127,148 @@ describe("openai apps domain challenge", () => {
     const port = await listen({});
     const res = await get(port, "/.well-known/openai-apps-challenge");
     expect(res.status).toBe(404);
+  });
+});
+
+describe("http auth in apikey mode", () => {
+  it("accepts Authorization: Bearer when ELFA_API_KEY is not set", async () => {
+    const port = await listen({ ELFA_API_KEY: "" });
+    const status = await new Promise<number>((resolve, reject) => {
+      const data = JSON.stringify(INITIALIZE);
+      const req = http.request(
+        {
+          hostname: "127.0.0.1",
+          port,
+          path: "/mcp",
+          method: "POST",
+          headers: {
+            host: `127.0.0.1:${port}`,
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "content-length": Buffer.byteLength(data),
+            authorization: "Bearer elfak_bearer_token",
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on("error", reject);
+      req.end(data);
+    });
+    expect(status).toBe(200);
+  });
+
+  it("returns 401 when neither env key nor request header is set", async () => {
+    const port = await listen({ ELFA_API_KEY: "" });
+    expect(await post(port, `127.0.0.1:${port}`)).toBe(401);
+  });
+  it("forwards Authorization: Bearer upstream and lets x-elfa-api-key win when both are sent", async () => {
+    const port = await listen({ ELFA_API_KEY: "" });
+    const seen: Record<string, string>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        seen.push((init?.headers ?? {}) as Record<string, string>);
+        return new Response(JSON.stringify({ plan: "free" }), { status: 200 });
+      }),
+    );
+
+    const callTool = (headers: Record<string, string>) =>
+      new Promise<number>((resolve, reject) => {
+        const data = JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "account_usage", arguments: {} },
+        });
+        const req = http.request(
+          {
+            hostname: "127.0.0.1",
+            port,
+            path: "/mcp",
+            method: "POST",
+            headers: {
+              host: `127.0.0.1:${port}`,
+              "content-type": "application/json",
+              accept: "application/json, text/event-stream",
+              "content-length": Buffer.byteLength(data),
+              ...headers,
+            },
+          },
+          (res) => {
+            res.resume();
+            res.on("end", () => resolve(res.statusCode ?? 0));
+          },
+        );
+        req.on("error", reject);
+        req.end(data);
+      });
+
+    expect(await callTool({ authorization: "Bearer tok_1" })).toBe(200);
+    expect(seen[0]?.Authorization).toBe("Bearer tok_1");
+    expect(seen[0]?.["x-elfa-api-key"]).toBeUndefined();
+
+    expect(await callTool({ authorization: "Bearer tok_1", "x-elfa-api-key": "key_wins" })).toBe(200);
+    expect(seen[1]?.["x-elfa-api-key"]).toBe("key_wins");
+    expect(seen[1]?.Authorization).toBeUndefined();
+  });
+
+  it("rejects malformed Authorization headers with 401 instead of falling back to ELFA_API_KEY", async () => {
+    const port = await listen({ ELFA_API_KEY: "env-key" });
+    const emptyKeyStatus = await new Promise<number>((resolve, reject) => {
+      const data = JSON.stringify(INITIALIZE);
+      const req = http.request(
+        {
+          hostname: "127.0.0.1",
+          port,
+          path: "/mcp",
+          method: "POST",
+          headers: {
+            host: `127.0.0.1:${port}`,
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "content-length": Buffer.byteLength(data),
+            "x-elfa-api-key": "   ",
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on("error", reject);
+      req.end(data);
+    });
+    expect(emptyKeyStatus).toBe(401);
+
+    for (const auth of ["Basic dXNlcjpwYXNz", "Bearer two tokens", "Bearer"]) {
+      const status = await new Promise<number>((resolve, reject) => {
+        const data = JSON.stringify(INITIALIZE);
+        const req = http.request(
+          {
+            hostname: "127.0.0.1",
+            port,
+            path: "/mcp",
+            method: "POST",
+            headers: {
+              host: `127.0.0.1:${port}`,
+              "content-type": "application/json",
+              accept: "application/json, text/event-stream",
+              "content-length": Buffer.byteLength(data),
+              authorization: auth,
+            },
+          },
+          (res) => {
+            res.resume();
+            res.on("end", () => resolve(res.statusCode ?? 0));
+          },
+        );
+        req.on("error", reject);
+        req.end(data);
+      });
+      expect(status, auth).toBe(401);
+    }
   });
 });

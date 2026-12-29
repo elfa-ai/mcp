@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "elfa",
   "version": "0.1.0",
-  "description": "Get events, answers, verdicts and alerts from social and web data.",
+  "description": "Market intelligence from news, social posts, and filings via the Elfa /v1 API.",
   "author": {
     "name": "Elfa AI",
     "email": "support@elfa.ai",
@@ -14,17 +14,20 @@
   "keywords": [
     "crypto",
     "equities",
+    "commodities",
+    "fx",
+    "news",
     "social",
-    "trending",
-    "alerts",
+    "filings",
+    "webhooks",
     "research"
   ],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Elfa",
-        "shortDescription": "Get events, answers, verdicts and alerts from social and web data.",
-        "longDescription": "Elfa indexes social media and web pages, and turns them into high-intent events and entities. Your agent can query them, ask about them, or get an alert when they happen, across crypto and equities.\n\nUse it to find out what is happening around an asset and why: the events and storylines behind a move, where attention is shifting across the market, which positions accounts are taking and how their past calls performed. You can also see which tokens are trending in social conversation and read the most engaged posts about a ticker or keyword. For questions the data can't answer, Elfa's market chat writes analysis. Before acting on something you read, Verify checks the claim against posts and web pages and returns a verdict with links to the evidence.\n\nAuto watches price, technical and social conditions for you and notifies you when they are met. You describe the condition in plain language, review the draft and its estimated cost, and only then activate it. Monitors watch for something you describe in one sentence and send each match to your webhook. Auto and Monitors send notifications and webhooks; they never place trades or move funds.\n\nElfa is a research tool for market-literate users. It reports what people are saying and what the data shows, not financial advice. Social posts are third-party content and can be wrong or promotional. Sign in with your Elfa account; usage counts against that account's plan.",
+        "shortDescription": "Market intelligence from news, social posts, and filings.",
+        "longDescription": "Elfa turns news, social posts, and SEC filings into deduplicated market events, storylines, arcs, calendar entries, and resolved entities across crypto, equities, commodities, and FX.\n\nUse it to resolve assets and Wikidata concepts, search deduplicated market events with cited sources, inspect raw source posts and filings, track storylines and long-running arcs, check upcoming scheduled calendar events, rank trending assets by mention share, poll incremental event feeds, and manage signed HTTPS webhooks.\n\nWebhooks push matching events to your endpoint (1 credit per matched delivery; management calls are free). They send notifications only and never place trades or move funds.\n\nElfa is a research tool for market-literate users. It reports what sources are publishing and what the data shows, not financial advice. Third-party posts and articles can be wrong or promotional. Sign in with your Elfa account; usage counts against your account's credits.",
         "developerName": "Elfa AI",
         "category": "Finance",
         "capabilities": [
@@ -36,9 +39,9 @@
         "privacyPolicyURL": "https://www.elfa.ai/privacy",
         "termsOfServiceURL": "https://www.elfa.ai/terms",
         "defaultPrompt": [
-          "What's driving ETH this week?",
-          "Which accounts are long SOL right now, and how have their calls done?",
-          "Alert me when BTC drops below 90k."
+          "What's driving ETH over the last 24 hours?",
+          "Show the top trending crypto assets and upcoming macro calendar events this week.",
+          "Check my Elfa account usage and remaining credits."
         ],
         "composerIcon": "./assets/logo.png",
         "logo": "./assets/logo.png"

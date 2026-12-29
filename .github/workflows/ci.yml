@@ -13,19 +13,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run verify
       - run: npm run build
+      - run: npm run build:bundle
 
   spec-freshness:
     runs-on: ubuntu-latest
+    # Checks live spec drift; verify strictly checks the committed openapi.json.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run update:schema

@@ -44,7 +44,7 @@ const bundle = {
   version: pkg.version,
   description: pkg.description,
   long_description:
-    "Elfa indexes social media and web pages, and turns them into high-intent events and entities. Your agent can query them, ask about them, or get an alert when they happen.",
+    "Elfa turns news, social posts, and filings into deduplicated market events, storylines, arcs, calendar entries, and resolved entities across crypto, equities, commodities, and FX. Your agent can query them or subscribe to real-time signed webhooks.",
   author: { name: "Elfa AI", url: "https://elfa.ai" },
   repository: { type: "git", url: pkg.repository.url.replace(/^git\+/, "") },
   homepage: pkg.homepage,

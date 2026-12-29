@@ -1,13 +1,12 @@
-import { ElfaSDK } from "@elfa-ai/sdk";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ServerConfig } from "./config.js";
 import { missingCredential } from "./errors.js";
 import { userAgent, withUserAgent } from "./userAgent.js";
-import { createV3Client, type V3Client } from "./v3.js";
+import { createV1Client, type V1Client } from "./v1.js";
 
 export interface Credentials {
   apiKey: string | undefined;
-  /** An exchanged OAuth token for the Elfa API; wins over apiKey when set. */
+  /** Bearer token (OAuth access token or API key); wins over apiKey when set. */
   accessToken?: string | undefined;
 }
 
@@ -16,8 +15,7 @@ export interface DepsOverrides extends Partial<Credentials> {
 }
 
 export interface Deps {
-  sdk: ElfaSDK;
-  v3: V3Client;
+  v1: V1Client;
   maxResponseChars: number;
 }
 
@@ -39,15 +37,7 @@ export function buildDeps(
     userAgent(config.transport, overrides.client),
   );
 
-  const sdk = new ElfaSDK({
-    ...(accessToken ? { accessToken } : { elfaApiKey: apiKey! }),
-    timeout: config.timeout,
-    retries: config.retries,
-    ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
-    headers,
-  });
-
-  const v3 = createV3Client({
+  const v1 = createV1Client({
     ...(accessToken ? { accessToken } : { apiKey: apiKey! }),
     baseUrl: config.baseUrl,
     timeout: config.timeout,
@@ -56,8 +46,7 @@ export function buildDeps(
   });
 
   return {
-    sdk,
-    v3,
+    v1,
     maxResponseChars: config.maxResponseChars,
   };
 }
@@ -73,7 +62,6 @@ export function identifyClientOnInitialize(
     const next = buildDeps(config, {
       client: `${info.name}/${info.version}`,
     });
-    deps.sdk = next.sdk;
-    deps.v3 = next.v3;
+    deps.v1 = next.v1;
   };
 }

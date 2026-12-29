@@ -12,8 +12,20 @@ import { sanitizeClient, userAgent } from "../src/userAgent.js";
 
 const VERSION = pkg.version;
 
-function agentOf(deps: Deps): string | undefined {
-  const headers = deps.sdk.getOptions().headers ?? {};
+async function captureHeaders(deps: Deps): Promise<Record<string, string>> {
+  const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    await deps.v1.get("/v1/account/usage");
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    return init.headers as Record<string, string>;
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}
+
+async function agentOf(deps: Deps): Promise<string | undefined> {
+  const headers = await captureHeaders(deps);
   const names = Object.keys(headers).filter((name) => name.toLowerCase() === "user-agent");
   expect(names).toHaveLength(1);
   return headers[names[0]!];
@@ -58,41 +70,40 @@ describe("sanitizeClient", () => {
 });
 
 describe("buildDeps", () => {
-  it("sends the MCP User-Agent next to ELFA_EXTRA_HEADERS", () => {
+  it("sends the MCP User-Agent next to ELFA_EXTRA_HEADERS", async () => {
     const config = loadConfig({
       ELFA_API_KEY: "k",
-      ELFA_EXTRA_HEADERS: JSON.stringify({ "x-staging-secret": "s" }),
+      ELFA_EXTRA_HEADERS: JSON.stringify({ "x-custom-trace": "s" }),
     });
-    const deps = buildDeps(config);
+    const headers = await captureHeaders(buildDeps(config));
 
-    expect(agentOf(deps)).toBe(`elfa-mcp/${VERSION} (stdio)`);
-    expect(deps.sdk.getOptions().headers?.["x-staging-secret"]).toBe("s");
+    expect(headers["User-Agent"]).toBe(`elfa-mcp/${VERSION} (stdio)`);
+    expect(headers["x-custom-trace"]).toBe("s");
   });
 
-  it("tags the client when one is given", () => {
+  it("tags the client when one is given", async () => {
     const config = loadConfig({ ELFA_API_KEY: "k", ELFA_MCP_TRANSPORT: "http" });
 
-    expect(agentOf(buildDeps(config, { client: "ChatGPT/1.0" }))).toBe(
+    expect(await agentOf(buildDeps(config, { client: "ChatGPT/1.0" }))).toBe(
       `elfa-mcp/${VERSION} (http; client=ChatGPT/1.0)`,
     );
   });
 
-  it("leaves the User-Agent to an operator-set header in any casing", () => {
+  it("leaves the User-Agent to an operator-set header in any casing", async () => {
     const config = loadConfig({
       ELFA_API_KEY: "k",
       ELFA_EXTRA_HEADERS: JSON.stringify({ "user-agent": "ops/1" }),
     });
 
-    expect(agentOf(buildDeps(config, { client: "x/1" }))).toBe("ops/1");
+    expect(await agentOf(buildDeps(config, { client: "x/1" }))).toBe("ops/1");
   });
 });
 
 describe("stdio client identity", () => {
-  it("rebuilds the SDK with the client's name and version after initialize", async () => {
+  it("rebuilds the /v1 client with the client's name and version after initialize", async () => {
     const config = loadConfig({ ELFA_API_KEY: "k" });
     const deps = buildDeps(config);
-    const before = deps.sdk;
-    const beforeV3 = deps.v3;
+    const before = deps.v1;
     const server = createServer(deps);
     identifyClientOnInitialize(server, deps, config);
 
@@ -108,17 +119,8 @@ describe("stdio client identity", () => {
     await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
     await initialized;
 
-    expect(deps.sdk).not.toBe(before);
-    expect(deps.v3).not.toBe(beforeV3);
-    expect(agentOf(deps)).toBe(`elfa-mcp/${VERSION} (stdio; client=e2e-client/1.2.3)`);
-    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-    await deps.v3.get("/v3/key-status");
-    vi.unstubAllGlobals();
-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect((init.headers as Record<string, string>)["User-Agent"]).toBe(
-      `elfa-mcp/${VERSION} (stdio; client=e2e-client/1.2.3)`,
-    );
+    expect(deps.v1).not.toBe(before);
+    expect(await agentOf(deps)).toBe(`elfa-mcp/${VERSION} (stdio; client=e2e-client/1.2.3)`);
     await client.close();
   });
 });
@@ -127,6 +129,7 @@ describe("http client identity", () => {
   let server: http.Server | undefined;
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
     await new Promise<void>((resolve) => {
       if (!server) return resolve();
       server.close(() => resolve());
@@ -134,31 +137,26 @@ describe("http client identity", () => {
     server = undefined;
   });
 
-  async function start(): Promise<{ port: number; seen: Deps[]; logs: string[] }> {
+  async function start(): Promise<{ port: number; logs: string[] }> {
     const probe = http.createServer();
     await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
     const port = (probe.address() as AddressInfo).port;
     await new Promise<void>((resolve) => probe.close(() => resolve()));
 
-    const seen: Deps[] = [];
     const logs: string[] = [];
     const config = loadConfig({ ELFA_MCP_TRANSPORT: "http", ELFA_MCP_PORT: String(port) });
     const app = createHttpApp(config, {
-      entitlements: async (deps) => {
-        seen.push(deps);
-        return undefined;
-      },
       log: (line) => logs.push(line),
     });
     server = http.createServer(app);
     await new Promise<void>((resolve) => server!.listen(port, "127.0.0.1", resolve));
-    return { port, seen, logs };
+    return { port, logs };
   }
 
   function post(
     port: number,
     body: unknown,
-    userAgent: string,
+    ua: string,
     extra: Record<string, string> = {},
   ): Promise<number> {
     return new Promise((resolve, reject) => {
@@ -175,7 +173,7 @@ describe("http client identity", () => {
             accept: "application/json, text/event-stream",
             "content-length": Buffer.byteLength(data),
             "x-elfa-api-key": "k",
-            "user-agent": userAgent,
+            "user-agent": ua,
             ...extra,
           },
         },
@@ -200,16 +198,32 @@ describe("http client identity", () => {
     },
   };
 
-  it("forwards the caller's User-Agent and logs the handshake", async () => {
-    const { port, seen, logs } = await start();
+  it("logs the handshake and forwards caller User-Agent on tool calls", async () => {
+    const { port, logs } = await start();
+    const fetchMock = vi.fn(async () => new Response('{"plan":"free"}', { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
 
     expect(await post(port, initialize, "claude-code/2.0.1")).toBe(200);
-
-    expect(seen).toHaveLength(1);
-    expect(agentOf(seen[0]!)).toBe(`elfa-mcp/${VERSION} (http; client=claude-code/2.0.1)`);
     expect(logs.map((line) => JSON.parse(line))).toEqual([
       { event: "initialize", client: { name: "claude-ai", version: "0.1.0" } },
     ]);
+
+    expect(
+      await post(
+        port,
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "account_usage", arguments: {} },
+        },
+        "claude-code/2.0.1",
+      ),
+    ).toBe(200);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>)["User-Agent"]).toBe(
+      `elfa-mcp/${VERSION} (http; client=claude-code/2.0.1)`,
+    );
   });
 
   it("logs nothing for a batched initialize the transport rejects", async () => {
@@ -217,7 +231,6 @@ describe("http client identity", () => {
     const notification = { jsonrpc: "2.0", method: "notifications/cancelled", params: {} };
 
     expect(await post(port, [notification, initialize], "claude-code/2.0.1")).toBe(400);
-
     expect(logs).toEqual([]);
   });
 
@@ -225,16 +238,13 @@ describe("http client identity", () => {
     const { port, logs } = await start();
 
     expect(await post(port, initialize, "claude-code/2.0.1", { host: "evil.example" })).toBe(403);
-
     expect(logs).toEqual([]);
   });
 
   it("logs nothing for messages other than initialize", async () => {
-    const { port, seen, logs } = await start();
+    const { port, logs } = await start();
 
     await post(port, { jsonrpc: "2.0", id: 2, method: "tools/list" }, "claude-code/2.0.1");
-
-    expect(seen).toHaveLength(1);
     expect(logs).toEqual([]);
   });
 });

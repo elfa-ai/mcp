@@ -1,109 +1,86 @@
 import { z } from "zod";
-import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Deps } from "../client.js";
 import { UNTRUSTED_NOTICE } from "../shape.js";
-import { cursorArg, entityIdsArg, limitArg, orderArg, page, pageOutput, run } from "./util.js";
+import {
+  cursorArg,
+  fail,
+  isoTimestampArg,
+  limitArg,
+  pickDefined,
+  run,
+  uuidArg,
+} from "./util.js";
 
-export function registerCalendar(server: McpServer, deps: Deps): RegisteredTool {
-  return server.registerTool(
-    "calendar",
+export function registerCalendar(server: McpServer, deps: Deps): void {
+  server.registerTool(
+    "get_calendar",
     {
-      title: "Calendar",
+      title: "Get calendar",
       description:
-        "What is scheduled across crypto, equities and macro: launches, unlocks, votes, listings, earnings, data releases, rate decisions, hearings, conferences and deadlines. Soonest first, reaching about 400 days ahead. With no range it reads ahead from 00:00 UTC today for 30 days. Each entry has startsAt, precision (exact, or day: read date, which never shifts with a time zone), status, importance (0 to 100; 80 and up, unless postponed or cancelled, is a key date, about two a day), confidence (official, reported or rumored), the entities it is about, and the eventIds and storylineIds that reported the date. Once an entry is over, outcome names the event that reported it happened.",
+        "List scheduled market events (unlocks, earnings, rate decisions) sorted by startsAt ascending with null startsAt last, or fetch one calendar entry by id. Setting from or to excludes entries with null startsAt unless includeUndated is true. Pass nextCursor back as cursor for the next page. Costs credits.",
       inputSchema: {
-        from: z
-          .number()
-          .int()
+        id: uuidArg
+          .optional()
+          .describe("Fetch one calendar entry by UUID. Do not combine with list filters."),
+        category: z.string().trim().min(1).max(128).optional(),
+        from: isoTimestampArg(
+          "Keep entries with startsAt at or after this UTC ISO 8601 time (excludes undated unless includeUndated=true).",
+        ),
+        to: isoTimestampArg(
+          "Keep entries with startsAt before this UTC ISO 8601 time (excludes undated unless includeUndated=true).",
+        ),
+        includeUndated: z
+          .boolean()
           .optional()
           .describe(
-            "Start of the range, unix seconds, not milliseconds. Defaults to 00:00 UTC today, or 30 days before to when to is earlier. An entry still running at from is listed too.",
+            "When from or to is set, also keep entries whose startsAt is null (default false).",
           ),
-        to: z
-          .number()
-          .int()
-          .optional()
-          .describe("End of the range, unix seconds, inclusive. Defaults to 30 days after from."),
-        entityIds: entityIdsArg,
-        assetClass: z
-          .enum(["crypto", "equity"])
-          .optional()
-          .describe("Entries about an asset in this market, plus entries about no asset, such as macro and conferences."),
-        category: z
-          .array(
-            z.enum([
-              "macro",
-              "earnings",
-              "unlock",
-              "governance",
-              "listing",
-              "launch",
-              "airdrop",
-              "conference",
-              "regulatory",
-              "protocolUpgrade",
-              "corporateAction",
-              "marketResolution",
-              "campaign",
-              "expiry",
-              "deadline",
-              "geopolitics",
-              "other",
-            ]),
-          )
-          .min(1)
-          .optional()
-          .describe("Kinds of occasion to keep. Omit for every kind."),
-        status: z
-          .array(z.enum(["scheduled", "rescheduled", "postponed", "cancelled", "past", "occurred"]))
-          .min(1)
-          .optional()
-          .describe(
-            "Statuses to keep. Omit for every status. past: over with nothing reporting it happened. occurred: over, and outcome names the event that reported it.",
-          ),
-        confidence: z
-          .array(z.enum(["official", "reported", "rumored"]))
-          .min(1)
-          .optional()
-          .describe("official: from the project or issuer. reported: by others. rumored: unconfirmed."),
-        minImportance: z
-          .number()
-          .min(0)
-          .max(100)
-          .optional()
-          .describe("0 to 100. 80 keeps the key dates; postponed or cancelled entries keep their score, so add status to drop them."),
-        order: orderArg.describe("asc (default) soonest first, or desc."),
-        limit: limitArg(30),
+        limit: limitArg,
         cursor: cursorArg,
       },
-      outputSchema: {
-        notice: z.string(),
-        ...pageOutput,
-      },
       annotations: {
-        title: "Calendar",
+        title: "Get calendar",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
-        openWorldHint: true,
+        openWorldHint: false,
       },
     },
-    async (args) =>
-      run(deps, async () => {
-        const response = await deps.v3.get("/v3/events/calendar", {
+    async (args) => {
+      if (args.id !== undefined) {
+        const extra = pickDefined({
+          category: args.category,
           from: args.from,
           to: args.to,
-          entityIds: args.entityIds,
-          assetClass: args.assetClass,
-          category: args.category,
-          status: args.status,
-          confidence: args.confidence,
-          minImportance: args.minImportance,
-          order: args.order,
+          includeUndated: args.includeUndated,
           limit: args.limit,
           cursor: args.cursor,
         });
-        return { notice: UNTRUSTED_NOTICE, ...page(response, "entries") };
-      }),
+        if (Object.keys(extra).length > 0) {
+          return fail(
+            `id cannot be combined with list arguments (${Object.keys(extra).join(", ")}).`,
+          );
+        }
+        return run(deps, async () => {
+          const response = await deps.v1.get(`/v1/calendar/${args.id}`);
+          return { notice: UNTRUSTED_NOTICE, ...response };
+        });
+      }
+      return run(deps, async () => {
+        const response = await deps.v1.get(
+          "/v1/calendar",
+          pickDefined({
+            category: args.category,
+            from: args.from,
+            to: args.to,
+            includeUndated: args.includeUndated,
+            limit: args.limit,
+            cursor: args.cursor,
+          }),
+        );
+        return { notice: UNTRUSTED_NOTICE, ...response };
+      });
+    },
   );
 }

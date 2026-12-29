@@ -6,19 +6,21 @@ Open an [issue](https://github.com/elfa-ai/mcp/issues), or email [support@elfa.a
 
 ## Credentials
 
-`ELFA_API_KEY` is issued by the developer portal. On stdio it is read from the environment; over HTTP it can also arrive per request as an `x-elfa-api-key` header, which takes precedence over the environment. It is never accepted as a tool argument, so it does not end up in model context or client transcripts. It is never logged.
+`ELFA_API_KEY` is issued by the developer portal. On stdio it is read from the environment; over HTTP credentials can arrive per request via `x-elfa-api-key` or `Authorization: Bearer` (with `x-elfa-api-key` taking precedence). Credentials are never accepted as tool arguments, so they do not end up in model context or client transcripts, and are never logged.
 
-Client config files that hold this value are plain text. Keep them out of version control.
+Client config files that hold an API key are plain text. Keep them out of version control.
 
 ## Untrusted content
 
-Mentions, news and narratives are third-party social posts, events are written up from them, and the API v3 tools carry third-party asset, account and channel names. Anyone can write them, including text designed to steer a model.
+Events, storylines, arcs, calendar entries, entities, and raw source items carry third-party news, social posts, and filings. Anyone can publish them, including text designed to steer a model.
 
-The server marks that content as untrusted in every response and instructs the model to treat it as data. That is a mitigation, not a guarantee. When an agent can reach both this content and a tool that spends money, review the chain.
+The server marks that content as untrusted in tool responses and instructs the model to treat it as data. That is a mitigation, not a guarantee. When an agent can reach both this content and a tool that takes external actions or spends credits, review the chain.
 
-## Actions that spend money
+## Actions that mutate state or spend credits
 
-`auto_query_write` and `auto_draft_write` are annotated as write tools so clients prompt before running them. An activated Auto query fires its action unattended, without a further prompt.
+`manage_webhooks` is annotated as a write and destructive tool so clients prompt before running it. An active webhook delivers matching events unattended to its HTTPS endpoint (1 credit per matched delivery). Write actions (`create`, `update`, `delete`, `test`, `rotate_secret`) require the `webhooks:write` scope on the API key or OAuth grant.
+
+`create` and `rotate_secret` return `signingSecret` once; store it securely and never print it in logs.
 
 ## Remote deployments
 
@@ -27,7 +29,7 @@ The HTTP transport is stateless and holds no credentials between requests. When 
 - terminate TLS in front of it
 - set `ELFA_MCP_ALLOWED_HOSTS` to the domains it answers on
 - set `ELFA_MCP_ALLOWED_ORIGINS`
-- do not set `ELFA_API_KEY` on a multi-tenant deployment, require it per request instead
+- do not set `ELFA_API_KEY` on a multi-tenant deployment; require per-request `x-elfa-api-key` / `Authorization: Bearer` or OAuth instead
 
 ### DNS rebinding
 
