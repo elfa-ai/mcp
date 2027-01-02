@@ -8,6 +8,7 @@
 - **New 11-tool surface aligned with `/v1`**: `account_usage`, `resolve_entities`, `trending_entities`, `search_events`, `get_event`, `poll_events_feed`, `search_items`, `list_storylines`, `list_arcs`, `get_calendar`, and `manage_webhooks`.
 - **Default `ELFA_TIMEOUT` lowered from `120000` ms to `30000` ms** to match `/v1` request latency.
 - **Removed legacy tools**: `api_status`, `enterprise_docs`, `entities`, `events`, `calendar`, `prediction_markets`, `market`, `calls`, `top_accounts`, `verify`, `monitors`, `monitors_write`, `mentions`, `trending`, `narratives`, `market_chat`, and all `auto_*` tools.
+- **Existing monitors and Auto rules keep running** until deleted, finished, or expired (up to 30 days for Auto rules). Before upgrading, stop monitors with `monitors_write` (`method=delete`) and rules with `auto_query_write` (`method=cancel`). With the API key that created them, you can also call `DELETE /v3/monitors/{id}` or `POST /v2/auto/queries/{queryId}/cancel`. Live monitors cost 2 credits per started hour until deleted.
 
 ### Added
 

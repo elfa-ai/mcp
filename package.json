@@ -33,7 +33,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check:drift": "tsx scripts/check-drift.ts",
-    "update:schema": "curl -fsSL -o openapi.json https://api.elfa.ai/v1/openapi.json",
+    "update:schema": "curl -fsSL -o openapi.json \"${ELFA_OPENAPI_URL:-https://api.elfa.ai/v1/openapi.json}\"",
     "docs:tools": "tsx scripts/gen-tool-table.ts",
     "docs:check": "tsx scripts/gen-tool-table.ts --check",
     "verify": "npm run typecheck && npm run test && npm run check:drift && npm run docs:check",

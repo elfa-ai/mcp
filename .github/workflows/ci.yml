@@ -22,8 +22,6 @@ jobs:
 
   spec-freshness:
     runs-on: ubuntu-latest
-    # Checks live spec drift; verify strictly checks the committed openapi.json.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,5 +29,17 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run update:schema
+      - name: Fetch live OpenAPI spec
+        run: |
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+          code="$(curl -sSL --max-time 30 --retry 2 --retry-delay 2 -o "$tmp" -w '%{http_code}' https://api.elfa.ai/v1/openapi.json)"
+          if [ "$code" = "200" ]; then
+            mv "$tmp" openapi.json
+          elif [ "$code" = "404" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "::notice::Live OpenAPI spec returned HTTP 404; checking committed openapi.json."
+          else
+            echo "::error::Failed to fetch OpenAPI spec (HTTP $code)."
+            exit 1
+          fi
       - run: npm run check:drift
