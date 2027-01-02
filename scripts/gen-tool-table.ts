@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 interface Manifest {
+  server: { specScope: string[] };
   tools: Array<{
     name: string;
     summary: string;
@@ -30,8 +31,10 @@ const unexposed = manifest.unexposed.map(
   (entry) => `- \`${entry.operationId}\` — ${entry.note}`,
 );
 
+const scopeList = manifest.server.specScope.map((scope) => `\`${scope}\``).join(" and ");
+
 const table = [
-  `${manifest.tools.length} tools, mapped to every documented \`/v2\` and \`/v3\` operation.`,
+  `${manifest.tools.length} tools, mapped to every documented ${scopeList} operation.`,
   "",
   "| Tool | Mode | Cost | What it does |",
   "| --- | --- | --- | --- |",

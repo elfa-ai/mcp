@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Breaking Changes
+
+- **Migrated to the Elfa `/v1` API**: replaced legacy `/v2` and `/v3` endpoints, `@elfa-ai/sdk`, `swagger.json`, and `monitors.json` with the `/v1` OpenAPI spec (`openapi.json`) and native `/v1` HTTP client.
+- **New 11-tool surface aligned with `/v1`**: `account_usage`, `resolve_entities`, `trending_entities`, `search_events`, `get_event`, `poll_events_feed`, `search_items`, `list_storylines`, `list_arcs`, `get_calendar`, and `manage_webhooks`.
+- **Default `ELFA_TIMEOUT` lowered from `120000` ms to `30000` ms** to match `/v1` request latency.
+- **Removed legacy tools**: `api_status`, `enterprise_docs`, `entities`, `events`, `calendar`, `prediction_markets`, `market`, `calls`, `top_accounts`, `verify`, `monitors`, `monitors_write`, `mentions`, `trending`, `narratives`, `market_chat`, and all `auto_*` tools.
+- **Existing monitors and Auto rules keep running** until deleted, finished, or expired (up to 30 days for Auto rules). Before upgrading, stop monitors with `monitors_write` (`method=delete`) and rules with `auto_query_write` (`method=cancel`). With the API key that created them, you can also call `DELETE /v3/monitors/{id}` or `POST /v2/auto/queries/{queryId}/cancel`. Live monitors cost 2 credits per started hour until deleted.
+
+### Added
+
+- Full `/v1` composable boolean filter support (`and`, `or`, `not`, `match`) for events, items, feed polling, and webhooks.
+- `Authorization: Bearer` header support alongside `x-elfa-api-key` in HTTP API-key mode.
+- Handling for `/v1` error envelopes (`_tag`, `message`, `requestId`, `issues`, `retryAfterSeconds`, credit balances) and `204 No Content` webhook deletes.
+
 ## 5.2.0
 
 ### Added

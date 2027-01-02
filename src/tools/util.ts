@@ -2,163 +2,224 @@ import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Deps } from "../client.js";
 import { describeError } from "../errors.js";
-import { asArray, errorResult, toResult } from "../shape.js";
-import type { Verbosity } from "../shape.js";
+import { errorResult, toResult } from "../shape.js";
 
-export const verbosityArg = z
-  .enum(["concise", "detailed"])
-  .default("concise")
-  .describe(
-    "concise returns the high signal fields only. Use detailed when you need every metric.",
-  );
+const ISO_TIMESTAMP_RE = /^[12]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+const MAX_FILTER_DEPTH = 8;
+const MAX_FILTER_NODES = 64;
+const nonBlankString = (maxLength: number) =>
+  z.string().regex(/\S/, "Must contain a non-whitespace character").max(maxLength);
 
-export const timeWindowArg = z
-  .string()
-  .optional()
-  .describe('Relative window such as "1h", "24h" or "7d".');
+export const sourceKindEnum = z.enum([
+  "x_account",
+  "telegram_chat",
+  "news_feed",
+  "sec_filer",
+]);
 
-export const fromArg = z
-  .number()
-  .int()
-  .optional()
-  .describe("Start of an absolute range, unix seconds. Use with to.");
+export const implicationEnum = z.enum([
+  "bullish",
+  "bearish",
+  "mixed",
+  "unclear",
+]);
 
-export const toArg = z
-  .number()
-  .int()
-  .optional()
-  .describe("End of an absolute range, unix seconds. Use with from.");
+export const alertActionEnum = z.enum([
+  "alert",
+  "monitor",
+  "suppress_noise",
+  "suppress_duplicate",
+]);
 
-export const pageArg = z
-  .number()
-  .int()
-  .min(1)
-  .default(1)
-  .describe("Page number, starting at 1.");
+export const assetClassEnum = z.enum([
+  "crypto",
+  "equity",
+  "commodity",
+  "fx",
+]);
 
-export const pageSizeArg = z
+export const uuidArg = z.string().uuid();
+
+export function isoTimestampArg(description: string) {
+  return z
+    .string()
+    .regex(
+      ISO_TIMESTAMP_RE,
+      "Expected a UTC ISO 8601 timestamp such as 2026-12-26T09:30:00Z",
+    )
+    .optional()
+    .describe(description);
+}
+
+export const limitArg = z
   .number()
   .int()
   .min(1)
   .max(100)
-  .default(10)
-  .describe(
-    "Items per page, up to 100. Keep it small and page through rather than asking for everything at once.",
-  );
-
-export const repostsArg = z
-  .boolean()
   .optional()
-  .describe("Include reposts in the results.");
-
-export const eqlQueryArg = z
-  .record(z.unknown())
-  .describe(
-    "EQL query as a JSON object, not a string, with conditions, actions and expiresIn. auto_build drafts one inside its response text. Actions are notify or webhook: a query carrying a credential, such as a telegram_bot botToken or a webhook signingSecret, is refused.",
-  );
-
-export const v3FromArg = z
-  .number()
-  .int()
-  .optional()
-  .describe(
-    "Start of the range, unix seconds, not milliseconds. Required unless you fetch by ids or search with q. api_status returns historyFrom, the earliest time your plan reads.",
-  );
-
-export const v3ToArg = z
-  .number()
-  .int()
-  .optional()
-  .describe("End of the range, unix seconds. Defaults to now.");
-
-export const idsArg = z
-  .array(z.string())
-  .min(1)
-  .max(30)
-  .optional()
-  .describe("Fetch up to 30 you already hold, by id. No from needed.");
-
-export const entityIdsArg = z
-  .array(z.string())
-  .min(1)
-  .max(30)
-  .optional()
-  .describe("Up to 30 ids from the entities tool. Matches any of them.");
-
-export const orderArg = z
-  .enum(["desc", "asc"])
-  .optional()
-  .describe("desc (default) or asc.");
+  .describe("Records per page, 1 to 100 (default 20).");
 
 export const cursorArg = z
   .string()
+  .min(1)
   .optional()
-  .describe("nextCursor from the previous reply. Change any argument but limit and it fails; start again without it.");
+  .describe("Opaque nextCursor from a previous response. Do not parse or build it.");
 
-export function limitArg(max: number) {
-  return z
-    .number()
-    .int()
-    .min(1)
-    .max(max)
-    .default(10)
-    .describe(
-      `Items per page, up to ${max}. Keep it small and page with cursor rather than asking for everything at once.`,
-    );
+function checkFilterBounds(node: { and?: unknown[]; or?: unknown[]; not?: unknown }): boolean {
+  let count = 0;
+  function walk(current: { and?: unknown[]; or?: unknown[]; not?: unknown }, depth: number): boolean {
+    if (depth > MAX_FILTER_DEPTH) return false;
+    count += 1;
+    if (count > MAX_FILTER_NODES) return false;
+    const list = current.and ?? current.or;
+    if (Array.isArray(list)) {
+      for (const child of list) {
+        if (!walk(child as { and?: unknown[]; or?: unknown[]; not?: unknown }, depth + 1)) {
+          return false;
+        }
+      }
+    }
+    if (current.not !== undefined) {
+      if (!walk(current.not as { and?: unknown[]; or?: unknown[]; not?: unknown }, depth + 1)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return walk(node, 1);
 }
 
-export const pageOutput = {
-  items: z.array(z.record(z.unknown())),
-  nextCursor: z.string().nullable(),
-  hasMore: z.boolean(),
-  servedFrom: z.number().nullable(),
+export const eventFilterMatchSchema = z
+  .object({
+    entityIds: z
+      .array(z.string().uuid())
+      .min(1)
+      .max(100)
+      .optional()
+      .describe("Asset UUIDs from resolve_entities. Matches any."),
+    conceptIds: z
+      .array(z.string().regex(/^Q[1-9]\d{0,15}$/))
+      .min(1)
+      .max(100)
+      .optional()
+      .describe("Wikidata QIDs from resolve_entities. Matches any."),
+    sources: z
+      .array(sourceKindEnum)
+      .min(1)
+      .max(100)
+      .optional()
+      .describe("Source kinds. Matches any."),
+    query: nonBlankString(500)
+      .optional()
+      .describe('Full-text and semantic query ("exact phrase", or, -exclude).'),
+    topics: z.array(nonBlankString(128)).min(1).max(100).optional(),
+    categories: z.array(nonBlankString(128)).min(1).max(100).optional(),
+    domains: z
+      .array(nonBlankString(128))
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('Domain prefixes before the dot, such as "security".'),
+    storylineIds: z.array(z.string().uuid()).min(1).max(100).optional(),
+    alertActions: z.array(alertActionEnum).min(1).max(100).optional(),
+    implication: implicationEnum.optional(),
+    minOrigins: z.number().int().min(1).max(1000).optional(),
+  })
+  .strict()
+  .refine(
+    (match) => Object.keys(match).length >= 1,
+    "match must include at least one condition.",
+  );
+
+export type EventFilterNode = {
+  and?: EventFilterNode[];
+  or?: EventFilterNode[];
+  not?: EventFilterNode;
+  match?: z.infer<typeof eventFilterMatchSchema>;
 };
 
-export function page(
-  response: Record<string, unknown>,
-  key: string,
-): z.infer<z.ZodObject<typeof pageOutput>> {
-  return {
-    items: asArray<Record<string, unknown>>(response[key]),
-    nextCursor: typeof response.nextCursor === "string" ? response.nextCursor : null,
-    hasMore: response.hasMore === true,
-    servedFrom: typeof response.servedFrom === "number" ? response.servedFrom : null,
-  };
-}
+const eventFilterNodeSchema: z.ZodType<EventFilterNode> = z.lazy(() =>
+  z
+    .object({
+      and: z.array(eventFilterNodeSchema).min(1).max(64).optional(),
+      or: z.array(eventFilterNodeSchema).min(1).max(64).optional(),
+      not: eventFilterNodeSchema.optional(),
+      match: eventFilterMatchSchema.optional(),
+    })
+    .strict()
+    .refine(
+      (node) => Object.keys(node).length === 1,
+      "Each filter object must contain exactly one of and, or, not, or match.",
+    ),
+);
 
-const CREDENTIAL_FIELDS = new Set(["bottoken", "signingsecret"]);
+export const eventFilterSchema: z.ZodType<EventFilterNode> = eventFilterNodeSchema.refine(
+  checkFilterBounds,
+  `Filter exceeds limits (max depth ${MAX_FILTER_DEPTH}, max ${MAX_FILTER_NODES} operators).`,
+);
 
-export function credentialField(value: unknown): string | undefined {
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = credentialField(item);
-      if (found) return found;
-    }
-    return undefined;
-  }
-  if (typeof value !== "object" || value === null) return undefined;
-  for (const [key, entry] of Object.entries(value)) {
-    if (CREDENTIAL_FIELDS.has(key.toLowerCase())) return key;
-    const found = credentialField(entry);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-export function rejectCredentials(query: unknown): CallToolResult | undefined {
-  const field = credentialField(query);
-  if (!field) return undefined;
-  return errorResult(
-    `The query carries a credential in ${field}. This server never accepts credentials as tool arguments, so telegram_bot actions and webhook signing secrets cannot be set here. Use a notify action, or a webhook without signingSecret, and set those up through the Elfa API directly.`,
+export const itemFilterMatchSchema = z
+  .object({
+    entityIds: z
+      .array(z.string().uuid())
+      .min(1)
+      .max(100)
+      .optional()
+      .describe("Asset UUIDs from resolve_entities. Matches any."),
+    conceptIds: z
+      .array(z.string().regex(/^Q[1-9]\d{0,15}$/))
+      .min(1)
+      .max(100)
+      .optional()
+      .describe("Wikidata QIDs from resolve_entities. Matches any."),
+    sources: z.array(sourceKindEnum).min(1).max(100).optional(),
+    query: nonBlankString(500).optional(),
+  })
+  .strict()
+  .refine(
+    (match) => Object.keys(match).length >= 1,
+    "match must include at least one condition.",
   );
-}
+
+export type ItemFilterNode = {
+  and?: ItemFilterNode[];
+  or?: ItemFilterNode[];
+  not?: ItemFilterNode;
+  match?: z.infer<typeof itemFilterMatchSchema>;
+};
+
+const itemFilterNodeSchema: z.ZodType<ItemFilterNode> = z.lazy(() =>
+  z
+    .object({
+      and: z.array(itemFilterNodeSchema).min(1).max(64).optional(),
+      or: z.array(itemFilterNodeSchema).min(1).max(64).optional(),
+      not: itemFilterNodeSchema.optional(),
+      match: itemFilterMatchSchema.optional(),
+    })
+    .strict()
+    .refine(
+      (node) => Object.keys(node).length === 1,
+      "Each filter object must contain exactly one of and, or, not, or match.",
+    ),
+);
+
+export const itemFilterSchema: z.ZodType<ItemFilterNode> = itemFilterNodeSchema.refine(
+  checkFilterBounds,
+  `Filter exceeds limits (max depth ${MAX_FILTER_DEPTH}, max ${MAX_FILTER_NODES} operators).`,
+);
 
 export function run(
   deps: Deps,
   fn: () => Promise<Record<string, unknown>>,
+  options: { preserveSecret?: boolean } = {},
 ): Promise<CallToolResult> {
   return fn()
-    .then((structured) => toResult(structured, deps.maxResponseChars))
+    .then((structured) =>
+      toResult(
+        structured,
+        options.preserveSecret ? Number.POSITIVE_INFINITY : deps.maxResponseChars,
+      ),
+    )
     .catch((error: unknown) => errorResult(describeError(error)));
 }
 
@@ -166,20 +227,12 @@ export function fail(message: string): CallToolResult {
   return errorResult(message);
 }
 
-export function asVerbosity(value: string | undefined): Verbosity {
-  return value === "detailed" ? "detailed" : "concise";
-}
-
-export function stripHandle(username: string): string {
-  return username.replace(/^@/, "").trim();
-}
-
-export function pickDefined<T extends Record<string, unknown>>(
-  input: T,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+export function pickDefined<V>(
+  input: Record<string, V>,
+): Record<string, Exclude<V, undefined>> {
+  const out: Record<string, Exclude<V, undefined>> = {};
   for (const [key, value] of Object.entries(input)) {
-    if (value !== undefined) out[key] = value;
+    if (value !== undefined) out[key] = value as Exclude<V, undefined>;
   }
   return out;
 }

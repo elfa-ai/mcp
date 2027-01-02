@@ -5,7 +5,7 @@ export type AuthMode = "apikey" | "oauth";
  * OAuth resource-server settings (HTTP transport only). The server never
  * issues tokens: it points clients at the authorization server, then checks
  * each bearer token against that server's introspection endpoint, which
- * answers with the API key the request should run as.
+ * answers with the credential the request should run as.
  */
 export interface OAuthConfig {
   /** Canonical URL of this MCP endpoint, e.g. https://mcp.elfa.ai/mcp. */
@@ -37,11 +37,16 @@ export interface ServerConfig {
 
 const DEFAULT_PORT = 3000;
 const DEFAULT_HOST = "127.0.0.1";
-const DEFAULT_TIMEOUT = 120000;
+const DEFAULT_TIMEOUT = 30000;
 const DEFAULT_RETRIES = 0;
 const DEFAULT_MAX_RESPONSE_CHARS = 60000;
 
-const RESERVED = new Set(["x-elfa-api-key", "x-elfa-signature", "x-elfa-timestamp"]);
+const RESERVED = new Set([
+  "authorization",
+  "x-elfa-api-key",
+  "x-elfa-signature",
+  "x-elfa-timestamp",
+]);
 
 function num(value: string | undefined, fallback: number): number {
   if (!value) return fallback;
@@ -99,12 +104,13 @@ function oauthConfig(env: NodeJS.ProcessEnv): OAuthConfig {
       `ELFA_MCP_AUTH=oauth requires ${missing.join(", ")}.`,
     );
   }
+  const scopes = list(env.ELFA_OAUTH_SCOPES);
   return {
     resource: required.ELFA_MCP_RESOURCE_URL!,
     issuer: required.ELFA_OAUTH_ISSUER!,
     introspectionUrl: required.ELFA_OAUTH_INTROSPECTION_URL!,
     introspectionToken: required.ELFA_OAUTH_INTROSPECTION_TOKEN!,
-    scopes: list(env.ELFA_OAUTH_SCOPES).length > 0 ? list(env.ELFA_OAUTH_SCOPES) : ["elfa"],
+    scopes: scopes.length > 0 ? scopes : ["elfa"],
   };
 }
 

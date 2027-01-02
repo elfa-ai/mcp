@@ -1,138 +1,129 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Deps } from "../client.js";
-import { asArray, UNTRUSTED_NOTICE } from "../shape.js";
-import { fail, fromArg, pickDefined, run, timeWindowArg, toArg } from "./util.js";
+import { UNTRUSTED_NOTICE } from "../shape.js";
+import {
+  cursorArg,
+  fail,
+  isoTimestampArg,
+  limitArg,
+  pickDefined,
+  run,
+  uuidArg,
+} from "./util.js";
 
 export function registerNarratives(server: McpServer, deps: Deps): void {
   server.registerTool(
-    "narratives",
+    "list_storylines",
     {
-      title: "Narratives",
+      title: "List storylines",
       description:
-        "Written narrative analysis with source links, for when counts are not enough. 5 credits, or 1 when empty. scope=market extracts the narratives moving the market. scope=keywords summarises events for keywords you supply, and can take over a minute to return.",
+        "List storylines (chains of related market events) sorted by lastEventAt descending, or fetch one storyline by id. Pass nextCursor back as cursor for the next page. Costs credits.",
       inputSchema: {
-        scope: z
-          .enum(["market", "keywords"])
-          .default("market")
-          .describe("market is a broad sweep. keywords needs the keywords argument."),
-        keywords: z
-          .string()
+        id: uuidArg
           .optional()
-          .describe("Up to 5 comma separated keywords for scope=keywords."),
-        searchType: z
-          .enum(["and", "or"])
-          .optional()
-          .describe("How multiple keywords combine for scope=keywords."),
-        timeFrame: z
-          .enum(["day", "week"])
-          .optional()
-          .describe("Lookback for scope=market."),
-        maxNarratives: z
-          .number()
-          .int()
-          .min(1)
-          .max(20)
-          .optional()
-          .describe("Cap the narratives returned for scope=market."),
-        maxTweetsPerNarrative: z
-          .number()
-          .int()
-          .min(1)
-          .max(20)
-          .optional()
-          .describe("Cap the sources per narrative for scope=market."),
-        timeWindow: timeWindowArg,
-        from: fromArg,
-        to: toArg,
-      },
-      outputSchema: {
-        scope: z.string(),
-        notice: z.string(),
-        items: z.array(z.record(z.unknown())),
-        matched: z.number().nullable(),
-        note: z.string().nullable(),
+          .describe("Fetch one storyline by UUID. Do not combine with list filters."),
+        status: z.enum(["open", "dormant"]).optional(),
+        arcId: uuidArg.optional().describe("Filter to storylines belonging to this arc UUID."),
+        from: isoTimestampArg("Keep storylines with lastEventAt at or after this UTC ISO 8601 time."),
+        to: isoTimestampArg("Keep storylines with lastEventAt before this UTC ISO 8601 time."),
+        limit: limitArg,
+        cursor: cursorArg,
       },
       annotations: {
-        title: "Narratives",
+        title: "List storylines",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
-        openWorldHint: true,
+        openWorldHint: false,
       },
     },
     async (args) => {
-      if (args.scope === "keywords" && !args.keywords) {
-        return fail(
-          'scope=keywords needs the keywords argument. Retry with keywords set, for example keywords: "ethereum,upgrade".',
-        );
-      }
-
-      const keywordCount = args.keywords?.split(",").length ?? 0;
-      if (keywordCount > 5) {
-        return fail(
-          `Too many keywords: ${keywordCount}. Pass at most 5, comma separated, and run a second call for the rest.`,
-        );
-      }
-
-      return run(deps, async () => {
-        if (args.scope === "keywords") {
-          const response = await deps.sdk.getEventSummary(
-            pickDefined({
-              keywords: args.keywords as string,
-              timeWindow: args.timeWindow,
-              from: args.from,
-              to: args.to,
-              searchType: args.searchType,
-            }) as { keywords: string },
+      if (args.id !== undefined) {
+        const extra = pickDefined({
+          status: args.status,
+          arcId: args.arcId,
+          from: args.from,
+          to: args.to,
+          limit: args.limit,
+          cursor: args.cursor,
+        });
+        if (Object.keys(extra).length > 0) {
+          return fail(
+            `id cannot be combined with list arguments (${Object.keys(extra).join(", ")}).`,
           );
-
-          const items = asArray<{ summary: string; sourceLinks: string[] }>(
-            response.data,
-          ).map((entry) => ({
-            summary: entry.summary,
-            sources: asArray<string>(entry.sourceLinks),
-          }));
-
-          const matched = response.metadata?.total ?? null;
-
-          return {
-            scope: args.scope,
-            notice: UNTRUSTED_NOTICE,
-            items,
-            matched,
-            note:
-              items.length === 0 && matched
-                ? `Matched ${matched} mentions but produced no summary. Try a narrower keyword set or a different time window.`
-                : null,
-          };
         }
-
-        const response = await deps.sdk.getTrendingNarratives(
+        return run(deps, async () => {
+          const response = await deps.v1.get(`/v1/storylines/${args.id}`);
+          return { notice: UNTRUSTED_NOTICE, ...response };
+        });
+      }
+      return run(deps, async () => {
+        const response = await deps.v1.get(
+          "/v1/storylines",
           pickDefined({
-            timeFrame: args.timeFrame,
-            maxNarratives: args.maxNarratives,
-            maxTweetsPerNarrative: args.maxTweetsPerNarrative,
+            status: args.status,
+            arcId: args.arcId,
+            from: args.from,
+            to: args.to,
+            limit: args.limit,
+            cursor: args.cursor,
           }),
         );
+        return { notice: UNTRUSTED_NOTICE, ...response };
+      });
+    },
+  );
 
-        const items = asArray<{ narrative: string; source_links: string[] }>(
-          response.data?.trending_narratives,
-        ).map((entry) => ({
-          narrative: entry.narrative,
-          sources: asArray<string>(entry.source_links),
-        }));
-
-        return {
-          scope: args.scope,
-          notice: UNTRUSTED_NOTICE,
-          items,
-          matched: response.data?.metadata?.total_tweets ?? null,
-          note:
-            items.length === 0
-              ? "No narratives were produced for this window. Try timeFrame=week."
-              : null,
-        };
+  server.registerTool(
+    "list_arcs",
+    {
+      title: "List arcs",
+      description:
+        "List arcs (long-running themes grouping storylines) sorted by updatedAt descending, or fetch one arc by id. Pass nextCursor back as cursor for the next page. Costs credits.",
+      inputSchema: {
+        id: uuidArg
+          .optional()
+          .describe("Fetch one arc by UUID. Do not combine with list filters."),
+        status: z.enum(["active", "retired"]).optional(),
+        limit: limitArg,
+        cursor: cursorArg,
+      },
+      annotations: {
+        title: "List arcs",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async (args) => {
+      if (args.id !== undefined) {
+        const extra = pickDefined({
+          status: args.status,
+          limit: args.limit,
+          cursor: args.cursor,
+        });
+        if (Object.keys(extra).length > 0) {
+          return fail(
+            `id cannot be combined with list arguments (${Object.keys(extra).join(", ")}).`,
+          );
+        }
+        return run(deps, async () => {
+          const response = await deps.v1.get(`/v1/arcs/${args.id}`);
+          return { notice: UNTRUSTED_NOTICE, ...response };
+        });
+      }
+      return run(deps, async () => {
+        const response = await deps.v1.get(
+          "/v1/arcs",
+          pickDefined({
+            status: args.status,
+            limit: args.limit,
+            cursor: args.cursor,
+          }),
+        );
+        return { notice: UNTRUSTED_NOTICE, ...response };
       });
     },
   );

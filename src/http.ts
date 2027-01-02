@@ -3,15 +3,10 @@ import type { NextFunction, Request, Response } from "express";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { buildDeps, CredentialError } from "./client.js";
+import type { Credentials } from "./client.js";
 import type { ServerConfig } from "./config.js";
 import { createServer } from "./server.js";
 import { sanitizeClient } from "./userAgent.js";
-import {
-  EntitlementCache,
-  fetchEntitlements,
-  type Entitlements,
-} from "./entitlements.js";
-import type { Credentials, Deps } from "./client.js";
 import {
   bearerChallenge,
   bearerToken,
@@ -61,8 +56,6 @@ function defaultAllowedHosts(config: ServerConfig): string[] {
 export interface HttpAppOptions {
   /** Injected in tests; built from config.oauth otherwise. */
   verifier?: TokenVerifier;
-  /** Injected in tests; reads `/v2/key-status` otherwise. */
-  entitlements?: (deps: Deps) => Promise<Entitlements | undefined>;
   /** Injected in tests; one line per accepted initialize to stderr otherwise. */
   log?: (line: string) => void;
 }
@@ -75,10 +68,8 @@ export function createHttpApp(
   const oauth = config.oauth;
   const verifier =
     options.verifier ?? (oauth ? new TokenVerifier(oauth) : undefined);
-  const loadEntitlements = options.entitlements ?? fetchEntitlements;
   const log =
     options.log ?? ((line: string) => process.stderr.write(`${line}\n`));
-  const entitlementCache = new EntitlementCache();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "4mb" }));
   app.use(
@@ -123,25 +114,36 @@ export function createHttpApp(
   }
 
   /**
-   * The credentials a request runs as. A request header wins, so API-key users
-   * of a hosted server are unaffected by OAuth. In oauth mode a bearer token is
-   * checked by introspection and swapped for an API token of this server's own
-   * (or the grant's key, if the exchange is unavailable); a request with
-   * neither gets the challenge that starts the client's sign-in. Returns
-   * undefined when it has already answered the request, and null in stdio-like
-   * use with the server's own configured key.
+   * The credentials a request runs as. `x-elfa-api-key` wins over `Authorization: Bearer`.
+   * In apikey mode, a bearer token is forwarded directly to `/v1` (which accepts API keys
+   * and OAuth tokens as Bearer); in oauth mode, bearer tokens are verified via introspection.
+   * Returns undefined when it has already answered the request, and null to fall back to
+   * the server's configured ELFA_API_KEY.
    */
   async function resolveCredentials(
     req: Request,
     res: Response,
-  ): Promise<{ credentials: Credentials; cacheKey: string } | undefined | null> {
+  ): Promise<Credentials | undefined | null> {
     const headerKey = header(req, "x-elfa-api-key");
-    if (headerKey) {
-      return { credentials: { apiKey: headerKey }, cacheKey: `key:${headerKey}` };
+    if (headerKey !== undefined) {
+      const trimmed = headerKey.trim();
+      if (!trimmed) {
+        jsonRpcError(res, 401, "Empty x-elfa-api-key header.");
+        return undefined;
+      }
+      return { apiKey: trimmed };
     }
-    if (!oauth || !verifier) return null;
 
-    const token = bearerToken(header(req, "authorization"));
+    const authHeader = header(req, "authorization");
+    const token = bearerToken(authHeader);
+    if (!oauth || !verifier) {
+      if (authHeader !== undefined && !token) {
+        jsonRpcError(res, 401, "Invalid Authorization header. Expected Bearer <token>.");
+        return undefined;
+      }
+      return token ? { apiKey: undefined, accessToken: token } : null;
+    }
+
     if (!token) {
       res.setHeader("WWW-Authenticate", bearerChallenge(oauth));
       jsonRpcError(res, 401, "Authorization required. Sign in to Elfa to use this server.");
@@ -150,7 +152,7 @@ export function createHttpApp(
     try {
       const verified = await verifier.verify(token);
       if (verified) {
-        return { credentials: verified.credentials as Credentials, cacheKey: verified.subject };
+        return verified.credentials as Credentials;
       }
     } catch (error) {
       if (error instanceof IntrospectionUnavailableError) {
@@ -187,18 +189,14 @@ export function createHttpApp(
     let transport: StreamableHTTPServerTransport | undefined;
 
     try {
-      const resolved = await resolveCredentials(req, res);
-      if (resolved === undefined) return;
+      const credentials = await resolveCredentials(req, res);
+      if (credentials === undefined) return;
       const deps = buildDeps(config, {
-        ...(resolved?.credentials ?? {}),
+        ...(credentials ?? {}),
         client: header(req, "user-agent"),
       });
 
-      const entitlements = resolved
-        ? await entitlementCache.get(resolved.cacheKey, () => loadEntitlements(deps))
-        : undefined;
-
-      server = createServer(deps, entitlements);
+      server = createServer(deps);
       transport = new StreamableHTTPServerTransport({
         enableDnsRebindingProtection: true,
         allowedHosts:
@@ -236,12 +234,13 @@ export function createHttpApp(
     }
   });
 
-  app.get(MCP_PATH, (_req, res) => {
-    jsonRpcError(res, 405, "Method not allowed. This server is stateless, use POST.");
-  });
-
-  app.delete(MCP_PATH, (_req, res) => {
-    jsonRpcError(res, 405, "Method not allowed. This server is stateless, use POST.");
+  app.all(MCP_PATH, (_req, res) => {
+    res.setHeader("Allow", "POST");
+    jsonRpcError(
+      res,
+      405,
+      "Method not allowed. Send MCP requests via POST /mcp.",
+    );
   });
 
   return app;
